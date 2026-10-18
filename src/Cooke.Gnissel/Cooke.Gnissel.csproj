@@ -4,7 +4,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <Authors>Henrik Cooke</Authors>
-        <Version>0.13.0</Version>
+        <Version>0.13.1</Version>
         <Description>An alternative database mapper for .NET, instead of Dapper or Entity Framework.</Description>
         <Copyright>Cooke Software Solutions AB</Copyright>
         <PackageProjectUrl>https://github.com/Cooke/gnissel</PackageProjectUrl>
@@ -18,7 +18,11 @@
         <IsPackable>true</IsPackable>
         <RepositoryUrl>https://github.com/Cooke/gnissel</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
-        <PackageReleaseNotes>Version 0.13.0:
+        <PackageReleaseNotes>Version 0.13.1:
+- Fix nullable warnings (CS8619/CS8621) in generated readers for [DbMap] and Table&lt;T&gt; types
+- Fix [DbMap(typeof(X))] on the mappers class generating a reader/writer for the mappers class itself
+
+Version 0.13.0:
 - Runtime name providers (DefaultDbNameProvider, SnakeCaseDbNameProvider)
 - Automatic type discovery from queries and Table&lt;T&gt; declarations
 - Improved source generation with better nested object support

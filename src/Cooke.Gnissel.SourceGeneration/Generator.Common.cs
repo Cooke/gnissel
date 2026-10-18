@@ -2,11 +2,16 @@
 using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
+    // Positional argument means the [DbMap(typeof(X))] form, which is handled via the mappers class
+    private static bool IsDbMapForOtherType(AttributeSyntax attributeSyntax) =>
+        attributeSyntax.ArgumentList?.Arguments.Any(a => a.NameEquals == null) == true;
+
     private static string GetTypeIdentifierName(ITypeSymbol type)
     {
         var baseName = GetBaseName(type);
@@ -80,7 +85,9 @@ public partial class Generator
                     .ToArray()
             ),
 
-            { IsReferenceType: true, NullableAnnotation: NullableAnnotation.NotAnnotated } =>
+            // Includes oblivious (None) symbols, e.g. from GetDeclaredSymbol on a [DbMap] type,
+            // so every reference type mapping is canonically annotated
+            { IsReferenceType: true, NullableAnnotation: not NullableAnnotation.Annotated } =>
                 type.WithNullableAnnotation(NullableAnnotation.Annotated),
 
             _ => type,

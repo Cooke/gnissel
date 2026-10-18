@@ -103,13 +103,18 @@ public partial class Generator
                             {
                                 Parent: TypeDeclarationSyntax typeDeclarationSyntax
                             }
-                        }:
+                        } attributeSyntax:
                         {
-                            return
-                            [
-                                context.SemanticModel.GetDeclaredSymbol(typeDeclarationSyntax, ct)
-                                    as ITypeSymbol,
-                            ];
+                            // [DbMap(typeof(X))] on a mappers class maps X, not the declaring type
+                            if (IsDbMapForOtherType(attributeSyntax))
+                            {
+                                return [];
+                            }
+
+                            return context.SemanticModel.GetDeclaredSymbol(typeDeclarationSyntax, ct)
+                                is ITypeSymbol declaredType
+                                ? [declaredType]
+                                : [];
                         }
                         default:
                             throw new InvalidOperationException("Unexpected node type");

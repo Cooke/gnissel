@@ -138,8 +138,14 @@ public partial class Generator
                             {
                                 Parent: TypeDeclarationSyntax typeDeclarationSyntax
                             }
-                        }:
+                        } attributeSyntax:
                         {
+                            // [DbMap(typeof(X))] on a mappers class maps X, not the declaring type
+                            if (IsDbMapForOtherType(attributeSyntax))
+                            {
+                                return null;
+                            }
+
                             return context.SemanticModel.GetDeclaredSymbol(
                                     typeDeclarationSyntax,
                                     ct

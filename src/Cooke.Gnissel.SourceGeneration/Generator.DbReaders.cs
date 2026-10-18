@@ -46,10 +46,7 @@ public partial class Generator
             sourceWriter.Write(GetReaderPropertyName(type));
             sourceWriter.Write(" = new ObjectReader<");
             sourceWriter.Write(type.ToDisplayString());
-            if (
-                type is
-                { IsReferenceType: true, NullableAnnotation: NullableAnnotation.NotAnnotated }
-            )
+            if (type is { IsReferenceType: true, NullableAnnotation: not NullableAnnotation.Annotated })
             {
                 sourceWriter.Write("?");
             }

@@ -11,13 +11,16 @@
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Company>Cooke Software Solutions AB</Company>
-        <Version>0.13.0</Version>
+        <Version>0.13.1</Version>
         <LangVersion>latestmajor</LangVersion>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <RepositoryUrl>https://github.com/Cooke/gnissel</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageTags>ORM, SQL, database, PostgreSQL, Npgsql</PackageTags>
-        <PackageReleaseNotes>Version 0.13.0:
+        <PackageReleaseNotes>Version 0.13.1:
+- Updated to match Cooke.Gnissel 0.13.1
+
+Version 0.13.0:
 - Updated to match Cooke.Gnissel 0.13.0
 - Runtime name providers support
 - Improved expression-to-SQL translation</PackageReleaseNotes>

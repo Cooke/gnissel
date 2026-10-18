@@ -34,6 +34,11 @@ Query<T> Test<T>()
 
 var partialUsers = dbContext.Users.Select(x => new { x.Name, x.Age });
 
+var challengeAccountRoles = dbContext
+    .Challenges.Join(dbContext.Accounts, (c, a) => c.AccountId == a.Id)
+    .LeftJoin(dbContext.AccountRoles, (_, a, r) => r.AccountId == a.Id)
+    .ToAsyncEnumerable();
+
 // var users = dbContext.Users.Select(x => new { x.Name, x.Age });
 
 public record User(
@@ -58,10 +63,33 @@ public enum Role
     User,
 }
 
+[DbMap(Technique = MappingTechnique.AsIs, DbTypeName = "jsonb")]
+public class Settings
+{
+    public string Theme { get; set; } = "";
+}
+
+public record Account(int Id, string Name);
+
+public record Challenge(int Id, int AccountId);
+
+public record AccountRole(int AccountId, string Role);
+
+public record Session(string Id, Settings Settings);
+
 public class MyDbContext(DbOptions dbOptions) : DbContext(dbOptions)
 {
     public Table<User> Users { get; } = new(dbOptions);
+
+    public Table<Account> Accounts { get; } = new(dbOptions);
+
+    public Table<Challenge> Challenges { get; } = new(dbOptions);
+
+    public Table<AccountRole> AccountRoles { get; } = new(dbOptions);
+
+    public Table<Session> Sessions { get; } = new(dbOptions);
 }
 
 [DbMappers]
+[DbMap(typeof(TimeSpan))]
 public partial class Mappers;
