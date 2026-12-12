@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+### Fixed
+
+- The source generator now finds `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>` and `NonQuery` calls
+  without a receiver inside a derived context (`QuerySingle<int>(...)` instead of `this.QuerySingle<int>(...)`)
+  and conditional calls (`db?.Query<T>(...)`). Previously these failed at run time with "No reader found".
+
 ## 0.14.0
 
 ### Added

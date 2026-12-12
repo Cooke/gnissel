@@ -16,23 +16,19 @@ public partial class Generator
                     x
                         is InvocationExpressionSyntax
                             {
+                                // With a receiver (db.Query<T>, db?.NonQuery) or without one inside a derived context
                                 Expression: MemberAccessExpressionSyntax
-                                {
-                                    Name: GenericNameSyntax
-                                        {
-                                            Identifier.ValueText: "Query"
-                                                or "QuerySingle"
-                                                or "QuerySingleOrDefault",
-                                            TypeArgumentList.Arguments.Count: 1
-                                        }
-                                        or { Identifier.ValueText: "NonQuery" }
-                                }
-                            }
-                            or AttributeSyntax
-                            {
-                                Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
-                                Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
-                            },
+                                    or MemberBindingExpressionSyntax
+                                    or SimpleNameSyntax
+                            } invocation
+                        && GetInvokedName(invocation) is { } name
+                        && (IsQueryMethodName(name) || name.Identifier.ValueText == "NonQuery")
+                    || x
+                        is AttributeSyntax
+                        {
+                            Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
+                            Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
+                        },
                 (context, ct) =>
                     FindWriteTypes(context, ct)
                         .Where(type => type.Name != "Object" && type is not ITypeParameterSymbol)
