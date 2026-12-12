@@ -21,22 +21,18 @@ public partial class Generator
                     node
                         is InvocationExpressionSyntax
                             {
-                                Expression: MemberAccessExpressionSyntax
-                                {
-                                    Name: GenericNameSyntax
-                                    {
-                                        Identifier.ValueText: "Query"
-                                            or "QuerySingle"
-                                            or "QuerySingleOrDefault",
-                                        TypeArgumentList.Arguments.Count: 1,
-                                    },
-                                },
-                            }
-                            or AttributeSyntax
-                            {
-                                Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
-                                Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax },
-                            },
+                                // db.Query<T>(...), db?.Query<T>(...) and, inside a derived context, Query<T>(...)
+                                Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax }
+                                    or MemberBindingExpressionSyntax { Name: GenericNameSyntax }
+                                    or GenericNameSyntax,
+                            } invocation
+                        && IsQueryMethodName(GetInvokedName(invocation))
+                    || node
+                        is AttributeSyntax
+                        {
+                            Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
+                            Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax },
+                        },
                 (context, ct) =>
                     FindReadType(context, ct) switch
                     {
@@ -63,31 +59,30 @@ public partial class Generator
     {
         switch (context.Node)
         {
-            case InvocationExpressionSyntax
-            {
-                Expression: MemberAccessExpressionSyntax memberAccessExpression
-            } invocation:
+            case InvocationExpressionSyntax invocation:
             {
                 if (
                     context.SemanticModel.GetOperation(invocation, ct)
                     is not IInvocationOperation
                     {
                         TargetMethod.TypeArguments: { Length: 1 } typeArguments
-                    }
+                    } operation
                 )
                 {
                     return null;
                 }
 
-                if (
-                    context.SemanticModel.GetTypeInfo(memberAccessExpression.Expression, ct).Type
-                    is not INamedTypeSymbol objectType
-                )
-                {
-                    return null;
-                }
+                // The instance is the implicit `this` for a call without a receiver
+                var receiverType = invocation.Expression
+                    is MemberAccessExpressionSyntax memberAccessExpression
+                    ? context.SemanticModel.GetTypeInfo(memberAccessExpression.Expression, ct).Type
+                    : operation.Instance?.Type;
 
-                for (var type = objectType; type != null; type = type.BaseType)
+                for (
+                    var type = receiverType as INamedTypeSymbol;
+                    type != null;
+                    type = type.BaseType
+                )
                 {
                     if (type.Name == "DbContext")
                     {

@@ -9,6 +9,24 @@ public partial class Generator
     private static bool IsDbMapForOtherType(AttributeSyntax attributeSyntax) =>
         attributeSyntax.ArgumentList?.Arguments.Any(a => a.NameEquals == null) == true;
 
+    /// <summary>The method name of a call with a receiver (also conditional) or without one.</summary>
+    private static SimpleNameSyntax? GetInvokedName(InvocationExpressionSyntax invocation) =>
+        invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            SimpleNameSyntax simpleName => simpleName,
+            _ => null,
+        };
+
+    private static bool IsQueryMethodName(SimpleNameSyntax? name) =>
+        name
+            is GenericNameSyntax
+            {
+                Identifier.ValueText: "Query" or "QuerySingle" or "QuerySingleOrDefault",
+                TypeArgumentList.Arguments.Count: 1,
+            };
+
     private static string GetTypeIdentifierName(TypeModel type) => type.IdentifierName;
 
     private static void WriteTypeNameEnsureNullable(IndentedTextWriter sourceWriter, TypeModel type)

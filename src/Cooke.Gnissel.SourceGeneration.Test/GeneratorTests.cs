@@ -72,6 +72,41 @@ public partial class GeneratorTests
     }
 
     [Fact]
+    public void GeneratesMappersForCallsWithoutReceiverInDerivedContext()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public record User(int Id, string Name);
+                public record UserId(int Value);
+                public record Tag(string Value);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public object Count() => QuerySingle<int>($"SELECT count(*) FROM users");
+
+                    public object Get(UserId id) => Query<User>($"SELECT * FROM users WHERE id = {id}");
+
+                    public object Tagged(Tag tag) => NonQuery($"DELETE FROM users WHERE tag = {tag}");
+
+                    public static object? Find(AppDbContext? db) =>
+                        db?.QuerySingleOrDefault<long>($"SELECT 1");
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.Int32"));
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.User."));
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.Int64"));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.UserId"));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Tag"));
+    }
+
+    [Fact]
     public void GeneratesReaderForDbMapAttributeType()
     {
         var result = Run(
