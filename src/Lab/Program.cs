@@ -1,9 +1,8 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Data.Common;
 using System.Linq.Expressions;
 using Cooke.Gnissel;
 using Cooke.Gnissel.Services;
-using Cooke.Gnissel.Typed;
 using Gnissel.SourceGeneration;
 
 var nameProvider = new DefaultDbNameProvider();
@@ -14,12 +13,9 @@ var mappers = new DbMappers(nameProvider)
 
 var dbContext = new MyDbContext(new DbOptions(null!, mappers));
 
-await dbContext.Users.Select(x => new { x.Name, x.Address }).FirstOrDefault().ExecuteAsync();
+await dbContext.QuerySingleOrDefault<User>($"SELECT * FROM users LIMIT 1");
 
-public class MyDbContext(DbOptions options) : DbContext(options)
-{
-    public Table<User> Users { get; } = new(options);
-}
+public class MyDbContext(DbOptions options) : DbContext(options);
 
 public record UserId(string Value);
 

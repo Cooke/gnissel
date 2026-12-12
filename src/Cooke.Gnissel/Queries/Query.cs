@@ -46,6 +46,8 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
+                // Buffered rows are read synchronously, where the driver does not observe the token
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return mapper(reader);
             }
 
@@ -60,6 +62,8 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
             var ordinalReader = new OrdinalReader(ordinals);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
+                // Buffered rows are read synchronously, where the driver does not observe the token
+                cancellationToken.ThrowIfCancellationRequested();
                 ordinalReader.Reset();
                 yield return objectReader.Read(reader, ordinalReader);
             }
@@ -134,6 +138,8 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
+                // Buffered rows are read synchronously, where the driver does not observe the token
+                cancellationToken.ThrowIfCancellationRequested();
                 if (destination.Count == maxRows)
                 {
                     return true;
@@ -153,6 +159,8 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
             var ordinalReader = new OrdinalReader(ordinals);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
+                // Buffered rows are read synchronously, where the driver does not observe the token
+                cancellationToken.ThrowIfCancellationRequested();
                 if (destination.Count == maxRows)
                 {
                     return true;

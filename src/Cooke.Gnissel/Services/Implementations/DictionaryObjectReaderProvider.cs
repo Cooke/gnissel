@@ -14,7 +14,7 @@ public class DictionaryObjectReaderProvider(IImmutableDictionary<Type, IObjectRe
         _readers.TryGetValue(type, out var reader)
             ? reader
             : throw new InvalidOperationException(
-                $"No reader found for type {type}. Readers are source generated for types used in Query<T>/QuerySingle<T>/Table<T> calls that are visible to the [DbMappers] class. "
+                $"No reader found for type {type}. Readers are source generated for types used in Query<T>/QuerySingle<T>/QuerySingleOrDefault<T> calls that are visible to the [DbMappers] class. "
                     + $"If the type is only used indirectly (for example through a generic method), add [DbMap(typeof({type.Name}))] to the [DbMappers] class or [DbMap] to the type, and make sure the type is accessible from the mappers class."
             );
 

@@ -7,8 +7,11 @@ name: Dependabot auto-merge
 # 2. After a merged Dependabot PR that changes what is shipped (runtime group) or fixes a security advisory,
 #    a patch release is published automatically.
 
+# Uses "pull_request", not "pull_request_target": GitHub blocks the latter on public repositories by default,
+# and Dependabot pull requests get the permissions requested below with "pull_request" as well. No job checks
+# out or runs code from the pull request.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, closed]
 
 permissions:

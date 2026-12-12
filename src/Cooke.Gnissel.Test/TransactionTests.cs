@@ -2,7 +2,6 @@
 
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Npgsql;
 
 #endregion
@@ -53,7 +52,7 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     [Fact]
     public async Task Transaction()
     {
-        await _db.Transaction(_db.Users.Insert(new User(1, "Bob", 25)));
+        await _db.Transaction(_db.InsertUser(new User(1, "Bob", 25)));
 
         Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
     }
@@ -62,7 +61,7 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     public async Task TransactionWithMultipleStatements()
     {
         await _db.Transaction(
-            _db.Users.Insert(new User(1, "Bob", 25)),
+            _db.InsertUser(new User(1, "Bob", 25)),
             _db.NonQuery($"INSERT INTO stmt_users (id, name, age) VALUES ({2}, {"Alice"}, {30})"),
             _db.NonQuery($"UPDATE stmt_users SET age = age + 1")
         );
@@ -87,8 +86,8 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     {
         await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Transaction(
-                    _db.Users.Insert(new User(1, "Bob", 25)),
-                    _db.Users.Insert(new User(1, "Bob", 25))
+                    _db.InsertUser(new User(1, "Bob", 25)),
+                    _db.InsertUser(new User(1, "Bob", 25))
                 ));
 
         Assert.Empty(await AllUsers());
@@ -97,12 +96,12 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     [Fact]
     public async Task TransactionAbortDoesNotUndoEarlierCommittedWork()
     {
-        await _db.Transaction(_db.Users.Insert(new User(1, "Bob", 25)));
+        await _db.Transaction(_db.InsertUser(new User(1, "Bob", 25)));
 
         await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Transaction(
-                    _db.Users.Insert(new User(2, "Alice", 30)),
-                    _db.Users.Insert(new User(1, "Dup", 1))
+                    _db.InsertUser(new User(2, "Alice", 30)),
+                    _db.InsertUser(new User(1, "Dup", 1))
                 ));
 
         Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
@@ -123,7 +122,7 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-                await _db.Transaction([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token));
+                await _db.Transaction([_db.InsertUser(new User(1, "Bob", 25))], cts.Token));
         Assert.Empty(await AllUsers());
     }
 
@@ -131,9 +130,9 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     public async Task BatchExecutesAllStatements()
     {
         await _db.Batch(
-            _db.Users.Insert(new User(1, "Bob", 25)),
-            _db.Users.Insert(new User(2, "Alice", 30)),
-            _db.Users.Insert(new User(3, "Slurf", 35))
+            _db.InsertUser(new User(1, "Bob", 25)),
+            _db.InsertUser(new User(2, "Alice", 30)),
+            _db.InsertUser(new User(3, "Slurf", 35))
         );
 
         Assert.Equal(3, (await AllUsers()).Length);
@@ -143,9 +142,9 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     public async Task BatchReturnsTotalAffectedRows()
     {
         var affected = await _db.Batch(
-            _db.Users.Insert(new User(1, "Bob", 25)),
-            _db.Users.Insert(new User(2, "Alice", 30)),
-            _db.Users.Insert(new User(3, "Slurf", 35))
+            _db.InsertUser(new User(1, "Bob", 25)),
+            _db.InsertUser(new User(2, "Alice", 30)),
+            _db.InsertUser(new User(3, "Slurf", 35))
         );
         Assert.Equal(3, affected);
 
@@ -163,8 +162,8 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
         var affected = await _db.Batch(
             new INonQuery[]
             {
-                _db.Users.Insert(new User(1, "Bob", 25)),
-                _db.Users.Insert(new User(2, "Alice", 30)),
+                _db.InsertUser(new User(1, "Bob", 25)),
+                _db.InsertUser(new User(2, "Alice", 30)),
             }.AsEnumerable()
         );
         Assert.Equal(2, affected);
@@ -183,8 +182,8 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     {
         await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Batch(
-                    _db.Users.Insert(new User(1, "Bob", 25)),
-                    _db.Users.Insert(new User(1, "Dup", 25))
+                    _db.InsertUser(new User(1, "Bob", 25)),
+                    _db.InsertUser(new User(1, "Dup", 25))
                 ));
 
         Assert.Empty(await AllUsers());
@@ -196,7 +195,7 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.Batch([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.Batch([_db.InsertUser(new User(1, "Bob", 25))], cts.Token));
         Assert.Empty(await AllUsers());
     }
 
@@ -204,7 +203,8 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     {
         public static TestDbContext Create(DbOptions options) => new(options);
 
-        public Table<User> Users { get; } = new(new TableOptions(options) { Name = "stmt_users" });
+        public NonQuery InsertUser(User user) =>
+            NonQuery($"INSERT INTO stmt_users (id, name, age) VALUES ({user.Id}, {user.Name}, {user.Age})");
     }
 
     public record User(int Id, string Name, int Age);

@@ -1,4 +1,4 @@
-﻿using System.CodeDom.Compiler;
+using System.CodeDom.Compiler;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -30,22 +30,17 @@ public partial class Generator : IIncrementalGenerator
             .Select((use, _) => use.Type!)
             .Collect()
             .Select((types, _) => new EquatableArray<TypeModel>(types));
-        var anonymousTypes = CreateAnonymousTypesProvider(initContext)
-            .Collect()
-            .Select((types, _) => new EquatableArray<TypeModel>(types));
         var writeTypes = CreateWriteTypesProvider(initContext)
             .Collect()
             .Select((types, _) => new EquatableArray<TypeModel>(types));
 
         var generationPipeline = mappersPipeline
             .Combine(readTypes)
-            .Combine(anonymousTypes)
             .Combine(writeTypes)
             .Select(
                 (input, cancellationToken) =>
                     Generate(
-                        input.Left.Left.Left,
-                        input.Left.Left.Right,
+                        input.Left.Left,
                         input.Left.Right,
                         input.Right,
                         cancellationToken
@@ -188,7 +183,6 @@ public partial class Generator : IIncrementalGenerator
     private GenerationResult Generate(
         MappersClass mappersClass,
         EquatableArray<TypeModel> readTypes,
-        EquatableArray<TypeModel> anonymousTypes,
         EquatableArray<TypeModel> writeTypes,
         CancellationToken cancellationToken
     )
@@ -228,20 +222,6 @@ public partial class Generator : IIncrementalGenerator
                 Render(
                     $"{sourceName}.ReadMappers.cs",
                     writer => GenerateDbReaders(mappersClass, writer, readMappings)
-                )
-            );
-
-            var anonymousMappings = anonymousTypes
-                .Select(Mapping.For)
-                .GroupBy(mapping => mapping.Key)
-                .Select(group => group.First())
-                .Where(mapping => !mapping.Type.IsRecursive)
-                .Where(mapping => IsAccessibleDeep(mapping, mappersClass))
-                .ToArray();
-            files.Add(
-                Render(
-                    $"{sourceName}.ReadMappers.Anonymous.cs",
-                    writer => GenerateAnonymousReaders(mappersClass, writer, anonymousMappings)
                 )
             );
 
@@ -352,11 +332,6 @@ public partial class Generator : IIncrementalGenerator
 
             foreach (var mapping in FindAllMappings(root))
             {
-                if (forReading && mapping.Type.IsAnonymousType)
-                {
-                    continue;
-                }
-
                 var name = GetTypeIdentifierName(mapping.Type);
                 if (byName.TryGetValue(name, out var existing))
                 {

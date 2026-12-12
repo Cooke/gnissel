@@ -1,7 +1,6 @@
 using System.Data;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Npgsql;
 
 // ReSharper disable UnusedMember.Local
@@ -72,7 +71,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task CustomReading()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
         var results = await _db.Query(
                 $"SELECT * FROM users",
                 x => new User(x.GetInt32(0), x.GetString(x.GetOrdinal("name")), x.GetInt32("age"))
@@ -84,7 +83,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadRecordWithConstructor()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
         var results = await _db.Query<User>($"SELECT * FROM users").ToArrayAsync();
         Assert.Equal(new[] { new User(0, "Bob", 25) }, results);
     }
@@ -92,7 +91,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadRecordWithConstructorParameterColumnOrderMismatch()
     {
-        await _db.Users.Insert(new User(1, "Bob", 25));
+        await _db.InsertUser(new User(1, "Bob", 25));
         var results = await _db.Query<UserWithParametersInDifferentOrder>($"SELECT * FROM users")
             .ToArrayAsync();
         Assert.Equal(new[] { new UserWithParametersInDifferentOrder(25, 1, "Bob") }, results);
@@ -101,8 +100,8 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadClass()
     {
-        await _db.UsersWithClass.Insert(
-            new UserClass(2, "Bob") { Age = 25, Description = "Description" }
+        await _db.NonQuery(
+            $"INSERT INTO users (id, name, age, description) VALUES (2, 'Bob', 25, 'Description')"
         );
         var user = await _db.QuerySingle<UserClass>($"SELECT * FROM users");
         Assert.Equal(2, user.Id);
@@ -114,7 +113,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadTuple()
     {
-        await _db.Users.Insert(new User(1, "Bob", 25));
+        await _db.InsertUser(new User(1, "Bob", 25));
         var results = await _db.Query<(int, string, int)>($"SELECT * FROM users").ToArrayAsync();
         Assert.Equal(new[] { (1, "Bob", 25) }, results);
     }
@@ -164,7 +163,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ComplexTypeWithTypedPrimitiveMapping()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
         var results = await _db.Query<UserWithTypedPrimitives>($"SELECT name, age FROM users")
             .ToArrayAsync();
         Assert.Equal(new[] { new UserWithTypedPrimitives(new("Bob")) { Age = new(25) } }, results);
@@ -173,7 +172,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task WrappedPrimitiveMapping()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
         var results = await _db.Query<Name>($"SELECT name FROM users").ToArrayAsync();
         Assert.Equal(new[] { new Name("Bob") }, results);
     }
@@ -210,7 +209,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadTypeMappedWithAttributeOnType()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
 
         var user = await GetUser<UserMappedWithAttributeOnType>();
         Assert.Equal(user, new UserMappedWithAttributeOnType(0, "Bob", 25, null));
@@ -221,7 +220,7 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     [Fact]
     public async Task ReadTypeMappedWithAttributeOnDbMappersType()
     {
-        await _db.Users.Insert(new User(0, "Bob", 25));
+        await _db.InsertUser(new User(0, "Bob", 25));
 
         var user = await GetUser<UserMappedWithAttributeMappersType>();
         Assert.Equal(user, new UserMappedWithAttributeMappersType(0, "Bob", 25, null));
@@ -233,15 +232,14 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
     public async Task ReadTypeViaToAsyncEnumerable()
     {
         var bob = new User(0, "Bob", 25);
-        await _db.Users.Insert(bob);
+        await _db.InsertUser(bob);
 
-        var userPair = _db
-            .Users.Join(_db.UsersWithClass, (user1, user2) => user1.Id == user2.Id)
+        var user = _db.Query<User>($"SELECT * FROM users")
             .ToAsyncEnumerable()
             .ToBlockingEnumerable()
             .First();
 
-        Assert.Equal((bob, new UserClass(0, "Bob") { Age = 25, Description = null }), userPair);
+        Assert.Equal(bob, user);
     }
 
     private record UserWithProp(int Id)
@@ -322,10 +320,8 @@ public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, 
 
     private class TestDbContext(DbOptions options) : DbContext(options)
     {
-        public Table<User> Users { get; } = new(options);
-
-        public Table<UserClass> UsersWithClass { get; } =
-            new(new TableOptions(options) { Name = "users" });
+        public NonQuery InsertUser(User user) =>
+            NonQuery($"INSERT INTO users (id, name, age) VALUES ({user.Id}, {user.Name}, {user.Age})");
     }
 
     [DbMappers(EnumMappingTechnique = MappingTechnique.AsString)]

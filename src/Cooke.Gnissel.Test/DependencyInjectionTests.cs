@@ -1,6 +1,5 @@
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -140,13 +139,14 @@ public partial class DependencyInjectionTests
         try
         {
             var customer = new DiCustomer(1, new DiAddress("Main St 1", "Stockholm"));
-            await db.Customers.Insert(customer);
+            await db.NonQuery(
+                $"INSERT INTO di_customers VALUES ({customer.Id}, {customer.HomeAddress.Street}, {customer.HomeAddress.City})"
+            );
 
             Assert.Equal(
                 "Main St 1",
                 await db.QuerySingle<string>($"SELECT home_address_street FROM di_customers")
             );
-            Assert.Equal(customer, await db.Customers.First(x => x.HomeAddress.City == "Stockholm"));
             Assert.Equal(
                 customer,
                 await db.QuerySingle<DiCustomer>($"SELECT * FROM di_customers")
@@ -158,7 +158,6 @@ public partial class DependencyInjectionTests
         }
     }
 
-    [DbName("di_customers")]
     private record DiCustomer(int Id, DiAddress HomeAddress);
 
     private record DiAddress(string Street, string City);
@@ -166,8 +165,6 @@ public partial class DependencyInjectionTests
     private class AppDb(DbOptions options) : DbContext(options), IDbContext<AppDb>
     {
         public static AppDb Create(DbOptions options) => new(options);
-
-        public Table<DiCustomer> Customers { get; } = new(options);
     }
 
     [DbMappers]

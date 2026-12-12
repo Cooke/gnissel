@@ -6,8 +6,6 @@ public class SnakeCaseDbNameProvider : IDbNameProvider
 {
     public string ToColumnName(string memberName) => GetSnakeCaseName(memberName);
 
-    public string ToTableName(string typeName) => GetSnakeCaseName(typeName) + "s";
-
     /// <summary>
     /// When true, the columns of a nested object are prefixed with the column name of the member holding it:
     /// <c>User.Address.Street</c> maps to <c>address_street</c>. The default (false) maps it to <c>street</c>.

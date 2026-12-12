@@ -1,4 +1,4 @@
-﻿using System.CodeDom.Compiler;
+using System.CodeDom.Compiler;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -28,22 +28,6 @@ public partial class Generator
                                         or { Identifier.ValueText: "NonQuery" }
                                 }
                             }
-                            or PropertyDeclarationSyntax
-                            {
-                                Type: GenericNameSyntax
-                                {
-                                    Identifier.ValueText: "Table",
-                                    TypeArgumentList.Arguments.Count: 1
-                                }
-                            }
-                            or ObjectCreationExpressionSyntax
-                            {
-                                Type: GenericNameSyntax
-                                {
-                                    Identifier.ValueText: "Table",
-                                    TypeArgumentList.Arguments.Count: 1
-                                }
-                            }
                             or AttributeSyntax
                             {
                                 Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
@@ -63,28 +47,6 @@ public partial class Generator
                 {
                     switch (context.Node)
                     {
-                        case PropertyDeclarationSyntax
-                        {
-                            Type: GenericNameSyntax genericNameSyntax
-                        }:
-                        {
-                            var typeInfo = context.SemanticModel.GetTypeInfo(
-                                genericNameSyntax.TypeArgumentList.Arguments[0]
-                            );
-                            return typeInfo.Type is null ? [] : [typeInfo.Type];
-                        }
-
-                        case ObjectCreationExpressionSyntax
-                        {
-                            Type: GenericNameSyntax genericNameSyntax
-                        }:
-                        {
-                            var typeInfo = context.SemanticModel.GetTypeInfo(
-                                genericNameSyntax.TypeArgumentList.Arguments[0]
-                            );
-                            return typeInfo.Type is null ? [] : [typeInfo.Type];
-                        }
-
                         case InvocationExpressionSyntax invocation:
                         {
                             if (
