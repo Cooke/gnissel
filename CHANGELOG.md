@@ -1,21 +1,9 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- Documentation: [performance and prepared statements](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md)
-  (Npgsql auto-prepare as an opt-in, and when it is not safe behind a connection pooler).
-- `Cooke.Gnissel.Benchmarks` (not shipped): BenchmarkDotNet comparison with plain Npgsql and Dapper.
-
-### Performance
-
-- Generated readers read members of built-in types (`int`, `string`, arrays, ...) inline instead of through
-  the reader of the member's type, which saves a delegate call per column and row. A replaced reader for a
-  built-in type (`Int32Reader = ...` on the generated `DbReaders`) is therefore no longer used for members
-  of other types; it still applies to `Query<int>`.
-
 ## 0.15.0
+
+The first release on NuGet since 0.14.0: it also contains the changes listed under 0.14.1, which were not
+published separately.
 
 ### Fixed
 
@@ -26,6 +14,9 @@
 
 - `GNISSEL006` (warning): a queried type is private and no `[DbMappers]` class can access it. Previously this
   was only noticed at run time ("No reader found").
+- Documentation: [performance and prepared statements](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md)
+  (Npgsql auto-prepare as an opt-in, and when it is not safe behind a connection pooler).
+- `Cooke.Gnissel.Benchmarks` (not shipped): BenchmarkDotNet comparison with plain Npgsql and Dapper.
 
 ### Changed
 
@@ -33,6 +24,13 @@
   replacing them; a variable with the same name gets the new value. Previously
   `tenantDb.WithSessionVariables(actor)` silently dropped the tenant. Call `WithoutSessionVariables()` first
   to start from none.
+
+### Performance
+
+- Generated readers read members of built-in types (`int`, `string`, arrays, ...) inline instead of through
+  the reader of the member's type, which saves a delegate call per column and row. A replaced reader for a
+  built-in type (`Int32Reader = ...` on the generated `DbReaders`) is therefore no longer used for members
+  of other types; it still applies to `Query<int>`.
 
 ## 0.14.1
 
