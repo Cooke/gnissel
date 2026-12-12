@@ -2,11 +2,17 @@ name: Release
 
 # Publishes Cooke.Gnissel and Cooke.Gnissel.Npgsql to nuget.org.
 #
-# Triggers:
-#   - a tag "v1.2.3" pushed by a maintainer (feature releases)
-#   - manually (workflow_dispatch) with an explicit version
+# Normal release: change <GnisselVersion> in src/Directory.Build.props (and the CHANGELOG) and merge to main.
+# A push to main that touches Directory.Build.props or this file publishes that version, unless the tag
+# v<version> already exists (then nothing is published).
+#
+# Other triggers:
+#   - a tag "v1.2.3" pushed by a maintainer
+#   - manually (workflow_dispatch). With an explicit version, that version is published. Without one, the
+#     version in Directory.Build.props is published if it has no tag yet, otherwise the patch version of the
+#     latest tag is bumped
 #   - automatically after a Dependabot PR in the "runtime" group or a security update is merged to main
-#     (the auto-release job in dependabot-auto-merge.yml dispatches this workflow, which bumps the patch version)
+#     (the auto-release job in dependabot-auto-merge.yml dispatches this workflow without a version)
 #
 # Authentication uses NuGet trusted publishing (OIDC): no long-lived API key is stored in the repository.
 # One-time setup on nuget.org: Account > Trusted Publishing > add policy for owner "Cooke", repository
@@ -15,11 +21,16 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    # Path filters are not evaluated for tag pushes
+    paths:
+      - src/Directory.Build.props
+      - .github/workflows/release.yml
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish (e.g. 0.14.1). Leave empty to bump the patch version."
+        description: "Version to publish (e.g. 0.15.0). Leave empty for the version in Directory.Build.props (if not yet released), otherwise a patch bump."
         required: false
 
 permissions:
@@ -30,11 +41,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: $VERSION
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          props=$(grep -oP '(?<=<GnisselVersion>)[^<]+' src/Directory.Build.props)
+          publish=true
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            version="$INPUT_VERSION"
+          elif ! git rev-parse -q --verify "refs/tags/v$props" > /dev/null; then
+            version="$props"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            echo "v$props is already released; nothing to publish"
+            version="$props"
+            publish=false
+          else
+            # Patch bump from the latest release tag
+            latest=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            version="$major.$minor.$((patch + 1))"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version: $version" >&2
+            exit 1
+          fi
+          echo "Version: $version (publish: $publish)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   ci:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/ci.yml
 
   publish:
-    needs: ci
+    needs: [version, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: nuget
@@ -44,6 +99,8 @@ jobs:
     defaults:
       run:
         working-directory: src
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,37 +110,11 @@ jobs:
         with:
           global-json-file: src/global.json
 
-      - name: Resolve version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            version="${GITHUB_REF#refs/tags/v}"
-          elif [[ -n "$INPUT_VERSION" ]]; then
-            version="$INPUT_VERSION"
-          else
-            # Patch bump from the latest release tag (falls back to the version in Directory.Build.props)
-            latest=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
-            if [[ -z "$latest" ]]; then
-              latest="v$(grep -oP '(?<=<GnisselVersion>)[^<]+' Directory.Build.props)"
-              version="${latest#v}"
-            else
-              IFS=. read -r major minor patch <<< "${latest#v}"
-              version="$major.$minor.$((patch + 1))"
-            fi
-          fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid version: $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
       - name: Pack
         run: |
           dotnet build Cooke.Gnissel.SourceGeneration/Cooke.Gnissel.SourceGeneration.csproj -c Release
-          dotnet pack Cooke.Gnissel/Cooke.Gnissel.csproj -c Release -o ../artifacts -p:GnisselVersion=${{ steps.version.outputs.version }}
-          dotnet pack Cooke.Gnissel.Npgsql/Cooke.Gnissel.Npgsql.csproj -c Release -o ../artifacts -p:GnisselVersion=${{ steps.version.outputs.version }}
+          dotnet pack Cooke.Gnissel/Cooke.Gnissel.csproj -c Release -o ../artifacts -p:GnisselVersion=$VERSION
+          dotnet pack Cooke.Gnissel.Npgsql/Cooke.Gnissel.Npgsql.csproj -c Release -o ../artifacts -p:GnisselVersion=$VERSION
 
       - name: NuGet login (trusted publishing)
         id: nuget-login
@@ -97,7 +128,6 @@ jobs:
       - name: Tag and create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
             git tag "v$VERSION"

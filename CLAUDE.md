@@ -41,8 +41,9 @@ dotnet pack Cooke.Gnissel -c Release
 dotnet pack Cooke.Gnissel.Npgsql -c Release
 ```
 
-Releases are published by `.github/workflows/release.yml` (tag `v*.*.*` or manual dispatch; NuGet trusted
-publishing). Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.CSharp` is pinned
+To release, bump `GnisselVersion` in `src/Directory.Build.props`, move the `Unreleased` changelog entries under
+that version and merge to main: `.github/workflows/release.yml` then publishes the version unless its tag
+`v<version>` already exists (NuGet trusted publishing). A `v*.*.*` tag or a manual dispatch also release. Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.CSharp` is pinned
 deliberately (it decides the minimum compiler version for consumers of the generator).
 
 ## Architecture
