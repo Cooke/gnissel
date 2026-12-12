@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Documentation: [performance and prepared statements](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md)
+  (Npgsql auto-prepare as an opt-in, and when it is not safe behind a connection pooler).
+- `Cooke.Gnissel.Benchmarks` (not shipped): BenchmarkDotNet comparison with plain Npgsql and Dapper.
+
+### Performance
+
+- Generated readers read members of built-in types (`int`, `string`, arrays, ...) inline instead of through
+  the reader of the member's type, which saves a delegate call per column and row. A replaced reader for a
+  built-in type (`Int32Reader = ...` on the generated `DbReaders`) is therefore no longer used for members
+  of other types; it still applies to `Query<int>`.
+
 ## 0.15.0
 
 ### Fixed

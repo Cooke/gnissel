@@ -22,7 +22,8 @@ are managed centrally in `src/Directory.Packages.props`; shared build settings a
 - `README.md`: short overview and the everyday API. It is also the NuGet package readme, so links to other
   documents must be absolute GitHub URLs
 - `docs/`: one file per topic (`mapping.md`, `transactions.md`, `migrations.md`, `dependency-injection.md`,
-  `postgresql-row-level-security.md`, `adapters.md`). Details belong here, not in the README. Database
+  `postgresql-row-level-security.md`,
+  `postgresql-performance.md`, `adapters.md`). Details belong here, not in the README. Database
   specific pages say so in the title
 - `docs/AGENTS.md`: compact usage guide shipped in the NuGet package
 - Documentation recommends one statement (optimistic concurrency) or a batch before interactive transactions
@@ -77,6 +78,11 @@ deliberately (it decides the minimum compiler version for consumers of the gener
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)
 
 `Lab` and `TestOtherSourceGenerators` are scratch/compatibility projects, not shipped.
+
+`Cooke.Gnissel.Benchmarks` compares Gnissel with plain Npgsql and Dapper (BenchmarkDotNet, in process; starts
+its own PostgreSQL container). Measure before and after any performance work; the mapping layer is within a
+few percent of hand written Npgsql, so the round trip dominates:
+`dotnet run -c Release --project Cooke.Gnissel.Benchmarks -- --filter *ReadRows*`
 
 ### Execution flow
 

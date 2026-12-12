@@ -239,7 +239,13 @@ public partial class Generator
 
     private static void GenerateReadCall(TypeModel type, IndentedTextWriter sourceWriter)
     {
-        if (type.NullableUnderlying is { } underlying)
+        // Values the driver reads as is are read inline: going through the reader of the type would cost a
+        // delegate call per column and row.
+        if ((type.NullableUnderlying ?? type) is { IsBuildIn: true } buildIn)
+        {
+            GenerateNativeReadCall(buildIn, sourceWriter);
+        }
+        else if (type.NullableUnderlying is { } underlying)
         {
             sourceWriter.Write(GetNullableReaderPropertyName(underlying));
             sourceWriter.Write(".Read(reader, ordinalReader)");

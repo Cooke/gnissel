@@ -173,6 +173,7 @@ Name providers, nested objects, wrapper types, enums, type discovery and compile
 - [Transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md)
 - [Migrations](https://github.com/Cooke/gnissel/blob/main/docs/migrations.md)
 - [Dependency injection](https://github.com/Cooke/gnissel/blob/main/docs/dependency-injection.md)
+- [Performance and prepared statements](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md) (PostgreSQL)
 - [Multi-tenancy with row level security](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-row-level-security.md) (PostgreSQL)
 - [Writing an adapter for another database](https://github.com/Cooke/gnissel/blob/main/docs/adapters.md)
 - [Usage guide for coding agents](https://github.com/Cooke/gnissel/blob/main/docs/AGENTS.md)
