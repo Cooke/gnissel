@@ -4,20 +4,21 @@ using Npgsql;
 namespace Cooke.Gnissel.Test;
 
 /// <summary>Keeps the examples in README.md and docs/AGENTS.md honest.</summary>
-public partial class DocumentedExamplesTests
+public partial class DocumentedExamplesTests : IClassFixture<ClassLifetime<DocumentedExamplesTests>>, IOneTimeSetup
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private DbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
 
-    [OneTimeSetUp]
-    public void Setup()
+    static Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         _db = new DbContext(
             new(new NpgsqlDbAdapter(_dataSource), new DbMappers(new SnakeCaseDbNameProvider()))
         );
+        return Task.CompletedTask;
     }
 
-    [Test]
+    [Fact]
     public async Task ArrayParameterWithAny()
     {
         int[] ids = [1, 3];
@@ -27,10 +28,10 @@ public partial class DocumentedExamplesTests
             )
             .ToArrayAsync();
 
-        Assert.That(result, Is.EqualTo(new[] { 1, 3 }));
+        Assert.Equal(new[] { 1, 3 }, result);
     }
 
-    [Test]
+    [Fact]
     public async Task ComposedSqlFilter()
     {
         var min = 3;
@@ -41,10 +42,10 @@ public partial class DocumentedExamplesTests
             )
             .ToArrayAsync();
 
-        Assert.That(result, Is.EqualTo(new[] { 4, 5 }));
+        Assert.Equal(new[] { 4, 5 }, result);
     }
 
-    [Test]
+    [Fact]
     public async Task SessionVariableProviderWithTupleSyntax()
     {
         var tenant = "tenant-a";
@@ -58,10 +59,10 @@ public partial class DocumentedExamplesTests
             $"SELECT current_setting('app.tenant_id', true)"
         );
 
-        Assert.That((first, second), Is.EqualTo(("tenant-a", "tenant-b")));
+        Assert.Equal(("tenant-a", "tenant-b"), (first, second));
     }
 
-    [Test]
+    [Fact]
     public void TenantIsolationInFuncMigrationCompiles()
     {
         var migration = new FuncMigration(
@@ -75,7 +76,7 @@ public partial class DocumentedExamplesTests
                 )
         );
 
-        Assert.That(migration.Id, Is.EqualTo("users tenant isolation"));
+        Assert.Equal("users tenant isolation", migration.Id);
     }
 
     [DbMappers]

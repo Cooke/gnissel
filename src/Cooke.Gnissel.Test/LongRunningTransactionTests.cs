@@ -11,14 +11,14 @@ using Npgsql;
 namespace Cooke.Gnissel.Test;
 
 /// <summary>Transactions made with <c>db.Transaction(async tx => ...)</c>.</summary>
-public partial class LongRunningTransactionTests
+public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<LongRunningTransactionTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private TestDbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static TestDbContext _db = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         var adapter = new NpgsqlDbAdapter(_dataSource);
         _db = new TestDbContext(new(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
 
@@ -36,14 +36,14 @@ public partial class LongRunningTransactionTests
             .ExecuteNonQueryAsync();
     }
 
-    [TearDown]
-    public async Task TearDown()
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
     {
         await _dataSource.CreateCommand("TRUNCATE long_users").ExecuteNonQueryAsync();
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await _dataSource.CreateCommand("DROP TABLE long_users").ExecuteNonQueryAsync();
     }
@@ -51,15 +51,15 @@ public partial class LongRunningTransactionTests
     private async Task<User[]> AllUsers() =>
         await _db.Query<User>($"SELECT * FROM long_users ORDER BY id").ToArrayAsync();
 
-    [Test]
+    [Fact]
     public async Task Transaction()
     {
         await _db.Transaction(async trans => await trans.Users.Insert(new User(1, "Bob", 25)));
 
-        Assert.That(await AllUsers(), Is.EqualTo(new[] { new User(1, "Bob", 25) }));
+        Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionReturningResult()
     {
         var count = await _db.Transaction(async tx =>
@@ -69,29 +69,26 @@ public partial class LongRunningTransactionTests
             return await tx.QuerySingle<int>($"SELECT count(*)::int FROM long_users");
         });
 
-        Assert.That(count, Is.EqualTo(2));
-        Assert.That(await AllUsers(), Has.Length.EqualTo(2));
+        Assert.Equal(2, count);
+        Assert.Equal(2, (await AllUsers()).Length);
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionCanReadItsOwnWritesBeforeCommit()
     {
         await _db.Transaction(async tx =>
         {
             await tx.Users.Insert(new User(1, "Bob", 25));
 
-            Assert.That(
-                await tx.Query<User>($"SELECT * FROM long_users").ToArrayAsync(),
-                Is.EqualTo(new[] { new User(1, "Bob", 25) })
-            );
+            Assert.Equal(new[] { new User(1, "Bob", 25) }, await tx.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
             // another connection does not see uncommitted data
-            Assert.That(await AllUsers(), Is.Empty);
+            Assert.Empty(await AllUsers());
         });
 
-        Assert.That(await AllUsers(), Has.Length.EqualTo(1));
+        Assert.Single(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionRollsBackWhenActionThrows()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -101,12 +98,12 @@ public partial class LongRunningTransactionTests
                 throw new InvalidOperationException("boom");
             })
         );
-        Assert.That(ex!.Message, Is.EqualTo("boom"));
+        Assert.Equal("boom", ex!.Message);
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task ResultReturningTransactionRollsBackWhenActionThrows()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -117,10 +114,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionRollsBackOnDatabaseError()
     {
         await Assert.ThrowsAsync<PostgresException>(async () =>
@@ -131,10 +128,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionConnectionIsReusableAfterRollback()
     {
         // pool size 1 would deadlock if the connection was not returned
@@ -153,13 +150,13 @@ public partial class LongRunningTransactionTests
                 throw new InvalidOperationException("boom");
             })
         );
-        Assert.That(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync(), Is.Empty);
+        Assert.Empty(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
 
         await db.Transaction(async tx => await tx.Users.Insert(new User(1, "Bob", 25)));
-        Assert.That(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync(), Has.Length.EqualTo(1));
+        Assert.Single(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
     }
 
-    [Test]
+    [Fact]
     public async Task NestedTransactionJoinsOuterTransaction()
     {
         await _db.Transaction(async outer =>
@@ -171,14 +168,14 @@ public partial class LongRunningTransactionTests
             });
 
             // inner work is visible to the outer transaction but nothing is committed yet
-            Assert.That(await outer.Query<int>($"SELECT count(*)::int FROM long_users").ToArrayAsync(), Is.EqualTo(new[] { 2 }));
-            Assert.That(await AllUsers(), Is.Empty);
+            Assert.Equal(new[] { 2 }, await outer.Query<int>($"SELECT count(*)::int FROM long_users").ToArrayAsync());
+            Assert.Empty(await AllUsers());
         });
 
-        Assert.That(await AllUsers(), Has.Length.EqualTo(2));
+        Assert.Equal(2, (await AllUsers()).Length);
     }
 
-    [Test]
+    [Fact]
     public async Task OuterRollbackUndoesNestedWork()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -190,10 +187,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task NestedTransactionFailureRollsBackOuterWhenPropagated()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -208,10 +205,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task NestedTransactionReturnsResult()
     {
         var result = await _db.Transaction(async outer =>
@@ -224,56 +221,53 @@ public partial class LongRunningTransactionTests
             return inner + "!";
         });
 
-        Assert.That(result, Is.EqualTo("Bob!"));
+        Assert.Equal("Bob!", result);
     }
 
-    [TestCase(IsolationLevel.Unspecified, "read committed")]
-    [TestCase(IsolationLevel.ReadCommitted, "read committed")]
-    [TestCase(IsolationLevel.RepeatableRead, "repeatable read")]
-    [TestCase(IsolationLevel.Serializable, "serializable")]
+    [Theory]
+    [InlineData(IsolationLevel.Unspecified, "read committed")]
+    [InlineData(IsolationLevel.ReadCommitted, "read committed")]
+    [InlineData(IsolationLevel.RepeatableRead, "repeatable read")]
+    [InlineData(IsolationLevel.Serializable, "serializable")]
     public async Task IsolationLevelIsApplied(IsolationLevel level, string expected)
     {
         var actual = await _db.Transaction(
             async tx => await tx.QuerySingle<string>($"SHOW transaction_isolation"),
             level
         );
-        Assert.That(actual, Is.EqualTo(expected));
+        Assert.Equal(expected, actual);
     }
 
-    [Test]
+    [Fact]
     public async Task IsolationLevelOverloadWithoutResultCommits()
     {
         await _db.Transaction(
             async tx => await tx.Users.Insert(new User(1, "Bob", 25)),
             IsolationLevel.Serializable
         );
-        Assert.That(await AllUsers(), Has.Length.EqualTo(1));
+        Assert.Single(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task PreCancelledTokenThrowsOperationCanceled()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
                 await _db.Transaction(
                     async tx => await tx.Users.Insert(new User(1, "Bob", 25)),
                     cancellationToken: cts.Token
-                ),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(await AllUsers(), Is.Empty);
+                ));
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task CancellationDuringTransactionRollsBack()
     {
         using var cts = new CancellationTokenSource();
 
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
                 await _db.Transaction(
                     async tx =>
                     {
@@ -282,13 +276,11 @@ public partial class LongRunningTransactionTests
                         await tx.Query<int>($"SELECT 1").ToArrayAsync(cts.Token);
                     },
                     cancellationToken: cts.Token
-                ),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(await AllUsers(), Is.Empty);
+                ));
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task NullActionThrows()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
@@ -296,7 +288,7 @@ public partial class LongRunningTransactionTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task BatchInTransaction()
     {
         await _db.Transaction(async trans =>
@@ -308,13 +300,10 @@ public partial class LongRunningTransactionTests
             );
         });
 
-        Assert.That(
-            await AllUsers(),
-            Is.EqualTo(new[] { new User(1, "Bob", 25), new User(2, "Alice", 30), new User(3, "Slurf", 35) })
-        );
+        Assert.Equal(new[] { new User(1, "Bob", 25), new User(2, "Alice", 30), new User(3, "Slurf", 35) }, await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task BatchInTransactionReturnsAffectedRows()
     {
         var affected = await _db.Transaction(async tx =>
@@ -323,10 +312,10 @@ public partial class LongRunningTransactionTests
                 tx.Users.Insert(new User(2, "Alice", 30))
             )
         );
-        Assert.That(affected, Is.EqualTo(2));
+        Assert.Equal(2, affected);
     }
 
-    [Test]
+    [Fact]
     public async Task BatchInTransactionAbort()
     {
         await Assert.ThrowsAsync<PostgresException>(async () =>
@@ -342,10 +331,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionAbort()
     {
         await Assert.ThrowsAsync<PostgresException>(async () =>
@@ -356,10 +345,10 @@ public partial class LongRunningTransactionTests
             })
         );
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task ConcurrentTransactionsAreIndependent()
     {
         await Task.WhenAll(
@@ -378,7 +367,7 @@ public partial class LongRunningTransactionTests
         );
 
         var ids = (await AllUsers()).Select(x => x.Id);
-        Assert.That(ids, Is.EqualTo(Enumerable.Range(1, 20).Where(i => i % 2 == 1)));
+        Assert.Equal(Enumerable.Range(1, 20).Where(i => i % 2 == 1), ids);
     }
 
     private class TestDbContext(DbOptions options) : DbContext(options), IDbContext<TestDbContext>

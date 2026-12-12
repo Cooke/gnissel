@@ -1,6 +1,5 @@
 ﻿using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Typed.Test.Fixtures;
-using Xunit.Abstractions;
 
 namespace Cooke.Gnissel.Typed.Test;
 

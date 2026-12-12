@@ -10,14 +10,14 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class MappingTests
+public partial class MappingTests : IClassFixture<ClassLifetime<MappingTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private TestDbContext _db;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static TestDbContext _db = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         _db = new TestDbContext(
             new DbOptions(
                 new NpgsqlDbAdapter(_dataSource),
@@ -46,28 +46,30 @@ public partial class MappingTests
             .ExecuteNonQueryAsync();
     }
 
-    [OneTimeTearDown]
-    public void OneTimeTearDown()
+    static Task IOneTimeSetup.OneTimeTearDown()
     {
         _dataSource.CreateCommand("DROP TABLE users").ExecuteNonQuery();
         _dataSource.CreateCommand("DROP TABLE dates").ExecuteNonQuery();
+        return Task.CompletedTask;
     }
 
-    [TearDown]
-    public void TearDown()
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public ValueTask DisposeAsync()
     {
         _dataSource.CreateCommand("TRUNCATE users RESTART IDENTITY CASCADE").ExecuteNonQuery();
         _dataSource.CreateCommand("TRUNCATE dates RESTART IDENTITY CASCADE").ExecuteNonQuery();
+        return ValueTask.CompletedTask;
     }
 
-    [Test]
+    [Fact]
     public async Task ReadSinglePrimitiveField()
     {
         var results = await _db.Query<int>($"SELECT 1").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { 1 }));
+        Assert.Equal(new[] { 1 }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task CustomReading()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
@@ -76,48 +78,48 @@ public partial class MappingTests
                 x => new User(x.GetInt32(0), x.GetString(x.GetOrdinal("name")), x.GetInt32("age"))
             )
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { new User(0, "Bob", 25) }));
+        Assert.Equal(new[] { new User(0, "Bob", 25) }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadRecordWithConstructor()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<User>($"SELECT * FROM users").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { new User(0, "Bob", 25) }));
+        Assert.Equal(new[] { new User(0, "Bob", 25) }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadRecordWithConstructorParameterColumnOrderMismatch()
     {
         await _db.Users.Insert(new User(1, "Bob", 25));
         var results = await _db.Query<UserWithParametersInDifferentOrder>($"SELECT * FROM users")
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { new UserWithParametersInDifferentOrder(25, 1, "Bob") }));
+        Assert.Equal(new[] { new UserWithParametersInDifferentOrder(25, 1, "Bob") }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadClass()
     {
         await _db.UsersWithClass.Insert(
             new UserClass(2, "Bob") { Age = 25, Description = "Description" }
         );
         var user = await _db.QuerySingle<UserClass>($"SELECT * FROM users");
-        Assert.That(user.Id, Is.EqualTo(2));
-        Assert.That(user.Name, Is.EqualTo("Bob"));
-        Assert.That(user.Age, Is.EqualTo(25));
-        Assert.That(user.Description, Is.EqualTo("Description"));
+        Assert.Equal(2, user.Id);
+        Assert.Equal("Bob", user.Name);
+        Assert.Equal(25, user.Age);
+        Assert.Equal("Description", user.Description);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadTuple()
     {
         await _db.Users.Insert(new User(1, "Bob", 25));
         var results = await _db.Query<(int, string, int)>($"SELECT * FROM users").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { (1, "Bob", 25) }));
+        Assert.Equal(new[] { (1, "Bob", 25) }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadDateTimes()
     {
         DateTime withTimeZone = new DateTime(2023, 11, 7, 19, 4, 01, DateTimeKind.Utc);
@@ -129,105 +131,105 @@ public partial class MappingTests
                 $"SELECT timestamp_with_timezone, timestamp_without_timezone FROM dates"
             )
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { (withTimeZone, withoutTimeZone) }));
+        Assert.Equal(new[] { (withTimeZone, withoutTimeZone) }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadNullClass()
     {
         var results = await _db.Query<User?>(
                 $"SELECT null as id, null as name, null as age, null as description"
             )
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new User?[] { null }));
+        Assert.Equal(new User?[] { null }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadNullValueType()
     {
         var results = await _db.Query<TimeSpan?>($"SELECT null::int").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new TimeSpan?[] { null }));
+        Assert.Equal(new TimeSpan?[] { null }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task NullComplexInPositionalType()
     {
         var results = await _db.Query<(User, User, User?)>(
                 $"SELECT 1 as id, 'Bob' as name, 30 as age, NULL as description, 2 as id, 'Sara' as name, 25 as age, NULL as description, null as id, null as name, null as age, null as description"
             )
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new (User, User, User?)[] { (new User(1, "Bob", 30), new User(2, "Sara", 25), null) }));
+        Assert.Equal(new (User, User, User?)[] { (new User(1, "Bob", 30), new User(2, "Sara", 25), null) }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task ComplexTypeWithTypedPrimitiveMapping()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<UserWithTypedPrimitives>($"SELECT name, age FROM users")
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { new UserWithTypedPrimitives(new("Bob")) { Age = new(25) } }));
+        Assert.Equal(new[] { new UserWithTypedPrimitives(new("Bob")) { Age = new(25) } }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task WrappedPrimitiveMapping()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<Name>($"SELECT name FROM users").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { new Name("Bob") }));
+        Assert.Equal(new[] { new Name("Bob") }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task WrappedNullablePrimitiveMapping()
     {
         var results = await _db.Query<Name?>($"SELECT NULL").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { (Name?)null }));
+        Assert.Equal(new[] { (Name?)null }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task EnumMapping()
     {
         await _db.NonQuery($"INSERT INTO users (id, name) VALUES (0, {UserName.Bob})");
         var results = await _db.Query<UserName>($"SELECT name FROM users").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { UserName.Bob }));
+        Assert.Equal(new[] { UserName.Bob }, results);
     }
 
-    [Test]
+    [Fact]
     public async Task MapPropertyInAdditionToConstructor()
     {
         var user = await _db.QuerySingle<UserWithProp>($"SELECT 1 as id, 30 as age");
-        Assert.That(user, Is.EqualTo(new UserWithProp(1) { Age = 30 }));
+        Assert.Equal(new UserWithProp(1) { Age = 30 }, user);
     }
 
-    [Test]
+    [Fact]
     public async Task RawShouldNotBeMapped()
     {
         var value = await _db.QuerySingle<int>($"SELECT {Sql.Inject("1")}");
-        Assert.That(value, Is.EqualTo(1));
+        Assert.Equal(1, value);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadTypeMappedWithAttributeOnType()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
 
         var user = await GetUser<UserMappedWithAttributeOnType>();
-        Assert.That(new UserMappedWithAttributeOnType(0, "Bob", 25, null), Is.EqualTo(user));
+        Assert.Equal(user, new UserMappedWithAttributeOnType(0, "Bob", 25, null));
 
         SingleQuery<T> GetUser<T>() => _db.QuerySingle<T>($"SELECT * FROM users");
     }
 
-    [Test]
+    [Fact]
     public async Task ReadTypeMappedWithAttributeOnDbMappersType()
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
 
         var user = await GetUser<UserMappedWithAttributeMappersType>();
-        Assert.That(new UserMappedWithAttributeMappersType(0, "Bob", 25, null), Is.EqualTo(user));
+        Assert.Equal(user, new UserMappedWithAttributeMappersType(0, "Bob", 25, null));
 
         SingleQuery<T> GetUser<T>() => _db.QuerySingle<T>($"SELECT * FROM users");
     }
 
-    [Test]
+    [Fact]
     public async Task ReadTypeViaToAsyncEnumerable()
     {
         var bob = new User(0, "Bob", 25);
@@ -239,10 +241,7 @@ public partial class MappingTests
             .ToBlockingEnumerable()
             .First();
 
-        Assert.That(
-            userPair,
-            Is.EqualTo((bob, new UserClass(0, "Bob") { Age = 25, Description = null }))
-        );
+        Assert.Equal((bob, new UserClass(0, "Bob") { Age = 25, Description = null }), userPair);
     }
 
     private record UserWithProp(int Id)

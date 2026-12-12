@@ -11,13 +11,12 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class ReadJsonTests
+public partial class ReadJsonTests : IClassFixture<ClassLifetime<ReadJsonTests>>, IOneTimeSetup
 {
-    private NpgsqlDataSource _dataSource = null!;
-    private DbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
 
-    [OneTimeSetUp]
-    public void Setup()
+    static Task IOneTimeSetup.OneTimeSetUp()
     {
         _dataSource = Fixture
             .DataSourceBuilder.ConfigureJsonOptions(
@@ -26,37 +25,25 @@ public partial class ReadJsonTests
             .EnableDynamicJson()
             .Build();
         _db = new DbContext(new(new NpgsqlDbAdapter(_dataSource), new DbMappers()));
+        return Task.CompletedTask;
     }
 
-    [Test]
+    [Fact]
     public async Task ReadJsonAsIs()
     {
         var result = await _db.QuerySingle<UserData>(
             $$"""SELECT '{"Username": "bob", "Level": 1, "Role": 1, "PlayTime": "01:00:00", "Class": "Healer"}'::jsonb"""
         );
-        Assert.That(
-            result,
-            Is.EqualTo(
-                new UserData("bob", 1, UserRole.User, TimeSpan.FromHours(1), GameClass.Healer)
-            )
-        );
+        Assert.Equal(new UserData("bob", 1, UserRole.User, TimeSpan.FromHours(1), GameClass.Healer), result);
     }
 
-    [Test]
+    [Fact]
     public async Task ReadJsonAsIsInsideClass()
     {
         var result = await _db.QuerySingle<User>(
             $$"""SELECT 1 as "Id", '{"Username": "bob", "Level": 1, "Role": 1, "PlayTime": "01:00:00", "Class": "Warrior"}'::jsonb as "Data" """
         );
-        Assert.That(
-            result,
-            Is.EqualTo(
-                new User(
-                    1,
-                    new UserData("bob", 1, UserRole.User, TimeSpan.FromHours(1), GameClass.Warrior)
-                )
-            )
-        );
+        Assert.Equal(new User( 1, new UserData("bob", 1, UserRole.User, TimeSpan.FromHours(1), GameClass.Warrior) ), result);
     }
 
     private record User(int Id, UserData Data);

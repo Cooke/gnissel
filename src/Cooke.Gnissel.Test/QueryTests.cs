@@ -10,14 +10,14 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class QueryTests
+public partial class QueryTests : IClassFixture<ClassLifetime<QueryTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private DbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         _db = new DbContext(
             new(new NpgsqlDbAdapter(_dataSource), new DbMappers(new SnakeCaseDbNameProvider()))
         );
@@ -26,14 +26,14 @@ public partial class QueryTests
             .ExecuteNonQueryAsync();
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await _dataSource.CreateCommand("DROP TABLE query_items").ExecuteNonQueryAsync();
     }
 
-    [TearDown]
-    public async Task TearDown()
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
     {
         await _dataSource.CreateCommand("TRUNCATE query_items RESTART IDENTITY").ExecuteNonQueryAsync();
     }
@@ -43,32 +43,32 @@ public partial class QueryTests
 
     // ---- QuerySingle ----
 
-    [Test]
+    [Fact]
     public async Task QuerySingleWithOneRowReturnsRow()
     {
         var item = await _db.QuerySingle<Item>($"SELECT 1 AS id, 'a' AS name");
-        Assert.That(item, Is.EqualTo(new Item(1, "a")));
+        Assert.Equal(new Item(1, "a"), item);
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleWithNoRowsThrows()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.QuerySingle<Item>($"SELECT 1 AS id, 'a' AS name WHERE false")
         );
-        Assert.That(ex!.Message, Does.Contain("no rows"));
+        Assert.Contains("no rows", ex!.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleWithTwoRowsThrows()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.QuerySingle<int>($"SELECT generate_series(1, 2)")
         );
-        Assert.That(ex!.Message, Does.Contain("more than one"));
+        Assert.Contains("more than one", ex!.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleWithManyRowsThrows()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -76,11 +76,11 @@ public partial class QueryTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleWithCustomMapper()
     {
         var item = await _db.QuerySingle($"SELECT 7, 'x'", ItemMapper);
-        Assert.That(item, Is.EqualTo(new Item(7, "x")));
+        Assert.Equal(new Item(7, "x"), item);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.QuerySingle($"SELECT 7, 'x' WHERE false", ItemMapper)
@@ -90,44 +90,44 @@ public partial class QueryTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleCanBeExecutedWithExecuteAsync()
     {
         var query = _db.QuerySingle<int>($"SELECT {42}");
-        Assert.That(await query.ExecuteAsync(), Is.EqualTo(42));
-        Assert.That(await query.ExecuteAsync(), Is.EqualTo(42));
+        Assert.Equal(42, await query.ExecuteAsync());
+        Assert.Equal(42, await query.ExecuteAsync());
     }
 
     // ---- QuerySingleOrDefault ----
 
-    [Test]
+    [Fact]
     public async Task QuerySingleOrDefaultWithNoRowsReturnsDefault()
     {
-        Assert.That(await _db.QuerySingleOrDefault<Item>($"SELECT 1 AS id, 'a' AS name WHERE false"), Is.Null);
-        Assert.That(await _db.QuerySingleOrDefault<int>($"SELECT 1 WHERE false"), Is.EqualTo(0));
-        Assert.That(await _db.QuerySingleOrDefault<string>($"SELECT 'a' WHERE false"), Is.Null);
+        Assert.Null(await _db.QuerySingleOrDefault<Item>($"SELECT 1 AS id, 'a' AS name WHERE false"));
+        Assert.Equal(0, await _db.QuerySingleOrDefault<int>($"SELECT 1 WHERE false"));
+        Assert.Null(await _db.QuerySingleOrDefault<string>($"SELECT 'a' WHERE false"));
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleOrDefaultWithOneRowReturnsRow()
     {
-        Assert.That(await _db.QuerySingleOrDefault<Item>($"SELECT 1 AS id, 'a' AS name"), Is.EqualTo(new Item(1, "a")));
+        Assert.Equal(new Item(1, "a"), await _db.QuerySingleOrDefault<Item>($"SELECT 1 AS id, 'a' AS name"));
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleOrDefaultWithTwoRowsThrows()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.QuerySingleOrDefault<int>($"SELECT generate_series(1, 2)")
         );
-        Assert.That(ex!.Message, Does.Contain("more than one"));
+        Assert.Contains("more than one", ex!.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task QuerySingleOrDefaultWithCustomMapper()
     {
-        Assert.That(await _db.QuerySingleOrDefault($"SELECT 7, 'x'", ItemMapper), Is.EqualTo(new Item(7, "x")));
-        Assert.That(await _db.QuerySingleOrDefault($"SELECT 7, 'x' WHERE false", ItemMapper), Is.Null);
+        Assert.Equal(new Item(7, "x"), await _db.QuerySingleOrDefault($"SELECT 7, 'x'", ItemMapper));
+        Assert.Null(await _db.QuerySingleOrDefault($"SELECT 7, 'x' WHERE false", ItemMapper));
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.QuerySingleOrDefault($"SELECT n, 'x' FROM generate_series(1, 2) n", ItemMapper)
         );
@@ -135,105 +135,95 @@ public partial class QueryTests
 
     // ---- custom mapper ----
 
-    [Test]
+    [Fact]
     public async Task QueryWithCustomMapper()
     {
         var items = await _db.Query($"SELECT n, 'n' || n FROM generate_series(1, 3) n", ItemMapper).ToArrayAsync();
-        Assert.That(items, Is.EqualTo(new[] { new Item(1, "n1"), new Item(2, "n2"), new Item(3, "n3") }));
+        Assert.Equal(new[] { new Item(1, "n1"), new Item(2, "n2"), new Item(3, "n3") }, items);
     }
 
     // ---- executing the same object repeatedly ----
 
-    [Test]
+    [Fact]
     public async Task SameQueryObjectCanBeExecutedRepeatedly()
     {
         var query = _db.Query<Item>($"SELECT id, name FROM query_items WHERE name = {"x"} ORDER BY id");
-        Assert.That(await query.ToArrayAsync(), Is.Empty);
+        Assert.Empty(await query.ToArrayAsync());
 
         await _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
-        Assert.That(await query.ToArrayAsync(), Is.EqualTo(new[] { new Item(1, "x") }));
+        Assert.Equal(new[] { new Item(1, "x") }, await query.ToArrayAsync());
 
         await _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
-        Assert.That(await query.ToListAsync(), Has.Count.EqualTo(2));
+        Assert.Equal(2, (await query.ToListAsync()).Count);
         await foreach (var _ in query) { }
-        Assert.That(await query.ToArrayAsync(), Has.Length.EqualTo(2));
+        Assert.Equal(2, (await query.ToArrayAsync()).Length);
     }
 
-    [Test]
+    [Fact]
     public async Task SameNonQueryObjectCanBeExecutedRepeatedly()
     {
         var insert = _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
 
-        Assert.That(await insert, Is.EqualTo(1));
-        Assert.That(await insert, Is.EqualTo(1));
-        Assert.That(await insert.ExecuteAsync(), Is.EqualTo(1));
+        Assert.Equal(1, await insert);
+        Assert.Equal(1, await insert);
+        Assert.Equal(1, await insert.ExecuteAsync());
 
-        Assert.That(await _db.QuerySingle<int>($"SELECT count(*)::int FROM query_items"), Is.EqualTo(3));
+        Assert.Equal(3, await _db.QuerySingle<int>($"SELECT count(*)::int FROM query_items"));
     }
 
-    [Test]
+    [Fact]
     public async Task SameSingleQueryObjectCanBeExecutedRepeatedly()
     {
         var query = _db.QuerySingleOrDefault<int>($"SELECT count(*)::int FROM query_items WHERE name = {"x"}");
-        Assert.That(await query, Is.EqualTo(0));
+        Assert.Equal(0, await query);
         await _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
-        Assert.That(await query, Is.EqualTo(1));
+        Assert.Equal(1, await query);
     }
 
-    [Test]
+    [Fact]
     public async Task SameStatementCanBeReusedInSeparateBatches()
     {
         var insert = _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
-        Assert.That(await _db.Batch(insert), Is.EqualTo(1));
-        Assert.That(await _db.Batch(insert, _db.NonQuery($"DELETE FROM query_items")), Is.EqualTo(3)); // 1 insert + 2 deleted
-        Assert.That(await _db.Batch(insert), Is.EqualTo(1));
+        Assert.Equal(1, await _db.Batch(insert));
+        Assert.Equal(3, await _db.Batch(insert, _db.NonQuery($"DELETE FROM query_items"))); // 1 insert + 2 deleted
+        Assert.Equal(1, await _db.Batch(insert));
     }
 
-    [Test]
+    [Fact]
     public async Task SameStatementTwiceInOneBatch()
     {
         var insert = _db.NonQuery($"INSERT INTO query_items (name) VALUES ({"x"})");
-        Assert.That(await _db.Batch(insert, insert), Is.EqualTo(2));
+        Assert.Equal(2, await _db.Batch(insert, insert));
     }
 
     // ---- cancellation and disposal ----
 
-    [Test]
+    [Fact]
     public async Task PreCancelledTokenThrows()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
         var query = _db.Query<int>($"SELECT 1");
-        await Assert.ThatAsync(async () => await query.ToArrayAsync(cts.Token), Throws.InstanceOf<OperationCanceledException>());
-        await Assert.ThatAsync(async () => await query.ToListAsync(cts.Token), Throws.InstanceOf<OperationCanceledException>());
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await query.ToArrayAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await query.ToListAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             {
                 await foreach (var _ in query.ToAsyncEnumerable(cts.Token)) { }
-            },
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        await Assert.ThatAsync(
-            async () => await _db.QuerySingle<int>($"SELECT 1").ExecuteAsync(cts.Token),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        await Assert.ThatAsync(
-            async () => await _db.NonQuery($"INSERT INTO query_items (name) VALUES ('x')").ExecuteAsync(cts.Token),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(await _db.QuerySingle<int>($"SELECT count(*)::int FROM query_items"), Is.EqualTo(0));
+            });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.QuerySingle<int>($"SELECT 1").ExecuteAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.NonQuery($"INSERT INTO query_items (name) VALUES ('x')").ExecuteAsync(cts.Token));
+        Assert.Equal(0, await _db.QuerySingle<int>($"SELECT count(*)::int FROM query_items"));
 
         // The query object is still usable with a live token
-        Assert.That(await query.ToArrayAsync(), Is.EqualTo(new[] { 1 }));
+        Assert.Equal(new[] { 1 }, await query.ToArrayAsync());
     }
 
-    [Test]
+    [Fact]
     public async Task CancellingWhileEnumeratingThrows()
     {
         using var cts = new CancellationTokenSource();
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             {
                 await foreach (
                     var n in _db.Query<int>($"SELECT generate_series(1, 100000)").ToAsyncEnumerable(cts.Token)
@@ -244,12 +234,10 @@ public partial class QueryTests
                         await cts.CancelAsync();
                     }
                 }
-            },
-            Throws.InstanceOf<OperationCanceledException>()
-        );
+            });
     }
 
-    [Test]
+    [Fact]
     public async Task EarlyBreakOutOfAwaitForeachReleasesConnection()
     {
         // With a single pooled connection the second query would time out if the first reader was not disposed
@@ -267,9 +255,9 @@ public partial class QueryTests
             first = n;
             break;
         }
-        Assert.That(first, Is.EqualTo(1));
+        Assert.Equal(1, first);
 
-        Assert.That(await db.QuerySingle<int>($"SELECT 2"), Is.EqualTo(2));
+        Assert.Equal(2, await db.QuerySingle<int>($"SELECT 2"));
 
         // and again with session variables (executed as a batch)
         var withVariables = db.Options.WithSessionVariables(("app.x", "1"));
@@ -279,10 +267,10 @@ public partial class QueryTests
             break;
         }
 
-        Assert.That(await db.QuerySingle<int>($"SELECT 3"), Is.EqualTo(3));
+        Assert.Equal(3, await db.QuerySingle<int>($"SELECT 3"));
     }
 
-    [Test]
+    [Fact]
     public async Task ExceptionWhileMappingReleasesConnection()
     {
         var csb = Fixture.CreateConnectionStringBuilder();
@@ -297,41 +285,41 @@ public partial class QueryTests
             await db.Query<int>($"SELECT n FROM generate_series(1, 3) n", _ => throw new InvalidOperationException("map"))
                 .ToArrayAsync()
         );
-        Assert.That(await db.QuerySingle<int>($"SELECT 1"), Is.EqualTo(1));
+        Assert.Equal(1, await db.QuerySingle<int>($"SELECT 1"));
     }
 
     // ---- materialization ----
 
-    [Test]
+    [Fact]
     public async Task ToListAsyncAndToArrayAsync()
     {
         var query = _db.Query<int>($"SELECT generate_series(1, 3)");
-        Assert.That(await query.ToListAsync(), Is.EqualTo(new List<int> { 1, 2, 3 }));
-        Assert.That(await query.ToArrayAsync(), Is.EqualTo(new[] { 1, 2, 3 }));
-        Assert.That(await _db.Query<int>($"SELECT 1 WHERE false").ToListAsync(), Is.Empty);
+        Assert.Equal(new List<int> { 1, 2, 3 }, await query.ToListAsync());
+        Assert.Equal(new[] { 1, 2, 3 }, await query.ToArrayAsync());
+        Assert.Empty(await _db.Query<int>($"SELECT 1 WHERE false").ToListAsync());
     }
 
-    [Test]
+    [Fact]
     public async Task ToHashSetAsyncRemovesDuplicates()
     {
         var set = await _db.Query<int>($"SELECT n % 3 FROM generate_series(1, 9) n").ToHashSetAsync();
-        Assert.That(set, Is.EquivalentTo(new[] { 0, 1, 2 }));
+        Assert.Equal(new[] { 0, 1, 2 }.Order(), (set).Order());
     }
 
-    [Test]
+    [Fact]
     public async Task ToDictionaryAsync()
     {
         var dict = await _db.Query<Item>($"SELECT n AS id, 'n' || n AS name FROM generate_series(1, 3) n")
             .ToDictionaryAsync(x => x.Id);
-        Assert.That(dict.Keys, Is.EquivalentTo(new[] { 1, 2, 3 }));
-        Assert.That(dict[2], Is.EqualTo(new Item(2, "n2")));
+        Assert.Equal(new[] { 1, 2, 3 }.Order(), (dict.Keys).Order());
+        Assert.Equal(new Item(2, "n2"), dict[2]);
 
         var names = await _db.Query<Item>($"SELECT n AS id, 'n' || n AS name FROM generate_series(1, 3) n")
             .ToDictionaryAsync(x => x.Id, x => x.Name);
-        Assert.That(names[3], Is.EqualTo("n3"));
+        Assert.Equal("n3", names[3]);
     }
 
-    [Test]
+    [Fact]
     public async Task ToDictionaryAsyncWithDuplicateKeyThrows()
     {
         await Assert.ThrowsAsync<ArgumentException>(async () =>
@@ -344,7 +332,7 @@ public partial class QueryTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task AwaitForeachStreamsRowsInOrder()
     {
         var seen = new List<int>();
@@ -353,52 +341,52 @@ public partial class QueryTests
             seen.Add(n);
         }
 
-        Assert.That(seen, Is.EqualTo(Enumerable.Range(1, 2000)));
+        Assert.Equal(Enumerable.Range(1, 2000), seen);
     }
 
     // ---- mapping errors ----
 
-    [Test]
+    [Fact]
     public async Task ColumnNotFoundMessageListsMissingAndAvailableColumns()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Query<Item>($"SELECT 1 AS id, 'x' AS other_column").ToArrayAsync()
         );
 
-        Assert.That(ex!.Message, Does.Contain("\"name\""));
-        Assert.That(ex.Message, Does.Contain("id"));
-        Assert.That(ex.Message, Does.Contain("other_column"));
+        Assert.Contains("\"name\"", ex!.Message);
+        Assert.Contains("id", ex.Message);
+        Assert.Contains("other_column", ex.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task TooFewColumnsForPositionalMappingThrowsDescriptiveException()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Query<(int, string)>($"SELECT 1").ToArrayAsync()
         );
-        Assert.That(ex!.Message, Does.Contain("column"));
+        Assert.Contains("column", ex!.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task MissingReaderMentionsDbMap()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await QueryUndiscovered<Undiscovered>()
         );
-        Assert.That(ex!.Message, Does.Contain("[DbMap"));
-        Assert.That(ex.Message, Does.Contain(nameof(Undiscovered)));
+        Assert.Contains("[DbMap", ex!.Message);
+        Assert.Contains(nameof(Undiscovered), ex.Message);
     }
 
     private async Task<Undiscovered[]> QueryUndiscovered<T>() =>
         (await _db.Query<T>($"SELECT 1 AS id").ToArrayAsync()).Cast<Undiscovered>().ToArray();
 
-    [Test]
+    [Fact]
     public async Task SqlErrorsSurfaceAsPostgresException()
     {
         var ex = await Assert.ThrowsAsync<PostgresException>(async () =>
             await _db.Query<int>($"SELECT * FROM table_that_does_not_exist").ToArrayAsync()
         );
-        Assert.That(ex!.SqlState, Is.EqualTo("42P01"));
+        Assert.Equal("42P01", ex!.SqlState);
     }
 
     private record Item(int Id, string Name);

@@ -194,8 +194,8 @@ public class MyTests
 ```
 
 **Test Frameworks:**
-- Cooke.Gnissel.Test: **NUnit**
-- Cooke.Gnissel.Typed.Test: **XUnit**
+- Cooke.Gnissel.Test: **xunit v3**
+- Cooke.Gnissel.Typed.Test: **xunit v3**
 - Cooke.Gnissel.SourceGeneration.Test: **XUnit** (generator driver tests)
 - PostgreSQL image is pinned in the fixtures (`postgres:18-alpine`)
 

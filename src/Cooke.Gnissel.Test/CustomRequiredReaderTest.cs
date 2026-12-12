@@ -8,13 +8,12 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class CustomRequiredReaderTest
+public partial class CustomRequiredReaderTest : IClassFixture<ClassLifetime<CustomRequiredReaderTest>>, IOneTimeSetup
 {
-    private NpgsqlDataSource _dataSource = null!;
-    private DbContext _db;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
 
-    [OneTimeSetUp]
-    public void Setup()
+    static Task IOneTimeSetup.OneTimeSetUp()
     {
         _dataSource = Fixture.DataSourceBuilder.Build();
         var adapter = new NpgsqlDbAdapter(_dataSource);
@@ -37,13 +36,14 @@ public partial class CustomRequiredReaderTest
                 }
             )
         );
+        return Task.CompletedTask;
     }
 
-    [Test]
+    [Fact]
     public async Task Read()
     {
         var results = await _db.Query<GameClass>($"SELECT 'Warrior'").ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new[] { GameClass.Warrior }));
+        Assert.Equal(new[] { GameClass.Warrior }, results);
     }
 
     private class GameClass

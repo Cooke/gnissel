@@ -1,7 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <!-- Run through the VSTest adapter (xunit.runner.visualstudio) so that plain "dotnet test" works with the .NET 10+ SDK -->
+        <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
         <IsTestProject>true</IsTestProject>
+        <!-- Tests do not take part in cooperative cancellation -->
+        <NoWarn>$(NoWarn);xUnit1051</NoWarn>
         <AssemblyName>Cooke.Gnissel.Typed.Test</AssemblyName>
         <RootNamespace>Cooke.Gnissel.Typed.Test</RootNamespace>
     </PropertyGroup>
@@ -11,7 +16,7 @@
         <PackageReference Include="Microsoft.Extensions.Logging.Console" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" />
         <PackageReference Include="Testcontainers.PostgreSql" />
-        <PackageReference Include="xunit" />
+        <PackageReference Include="xunit.v3" />
         <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
         <PackageReference Include="coverlet.collector" PrivateAssets="all" />
     </ItemGroup>

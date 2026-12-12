@@ -6,17 +6,17 @@ using Cooke.Gnissel.Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class NamingConventionTests
+public partial class NamingConventionTests : IClassFixture<ClassLifetime<NamingConventionTests>>, IOneTimeSetup
 {
-    private NpgsqlDbAdapter _adapter;
+    private static NpgsqlDbAdapter _adapter = null!;
 
-    [OneTimeSetUp]
-    public void Setup()
+    static Task IOneTimeSetup.OneTimeSetUp()
     {
         _adapter = new NpgsqlDbAdapter(Fixture.DataSourceBuilder.Build());
+        return Task.CompletedTask;
     }
 
-    [Test]
+    [Fact]
     public async Task ReadAsIs()
     {
         var db = new DbContext(new(_adapter, new Mapper(new DefaultDbNameProvider())));
@@ -25,15 +25,15 @@ public partial class NamingConventionTests
         );
         Assert.Multiple(() =>
         {
-            Assert.That(user.Id, Is.EqualTo("1"));
-            Assert.That(user.FirstName, Is.EqualTo("Joe"));
-            Assert.That(user.Age, Is.EqualTo(25));
-            Assert.That(user.Address.StreetName, Is.EqualTo("Queenstreet"));
-            Assert.That(user.Address.City, Is.EqualTo("New York"));
+            Assert.Equal("1", user.Id);
+            Assert.Equal("Joe", user.FirstName);
+            Assert.Equal(25, user.Age);
+            Assert.Equal("Queenstreet", user.Address.StreetName);
+            Assert.Equal("New York", user.Address.City);
         });
     }
 
-    [Test]
+    [Fact]
     public async Task ReadSnakeCase()
     {
         var db = new DbContext(new(_adapter, new Mapper(new SnakeCaseDbNameProvider())));
@@ -42,15 +42,15 @@ public partial class NamingConventionTests
         );
         Assert.Multiple(() =>
         {
-            Assert.That(user.Id, Is.EqualTo("1"));
-            Assert.That(user.FirstName, Is.EqualTo("Joe"));
-            Assert.That(user.Age, Is.EqualTo(25));
-            Assert.That(user.Address.StreetName, Is.EqualTo("Queenstreet"));
-            Assert.That(user.Address.City, Is.EqualTo("New York"));
+            Assert.Equal("1", user.Id);
+            Assert.Equal("Joe", user.FirstName);
+            Assert.Equal(25, user.Age);
+            Assert.Equal("Queenstreet", user.Address.StreetName);
+            Assert.Equal("New York", user.Address.City);
         });
     }
 
-    [Test]
+    [Fact]
     public async Task ReadAsIsAndPrioritizePropertyCasing()
     {
         var db = new DbContext(new(_adapter, new Mapper(new DefaultDbNameProvider())));
@@ -59,11 +59,11 @@ public partial class NamingConventionTests
         );
         Assert.Multiple(() =>
         {
-            Assert.That(user.Id, Is.EqualTo("1"));
-            Assert.That(user.FirstName, Is.EqualTo("Joe"));
-            Assert.That(user.Age, Is.EqualTo(25));
-            Assert.That(user.Address.StreetName, Is.EqualTo("Queenstreet"));
-            Assert.That(user.Address.City, Is.EqualTo("New York"));
+            Assert.Equal("1", user.Id);
+            Assert.Equal("Joe", user.FirstName);
+            Assert.Equal(25, user.Age);
+            Assert.Equal("Queenstreet", user.Address.StreetName);
+            Assert.Equal("New York", user.Address.City);
         });
     }
 

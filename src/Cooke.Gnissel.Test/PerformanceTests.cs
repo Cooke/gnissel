@@ -10,16 +10,16 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-[Explicit]
-public partial class PerformanceTests
+/// <summary>Explicit (opt-in) benchmarks. Setup runs per test, and only for tests that are actually run.</summary>
+public partial class PerformanceTests : IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder
-    // .EnableDynamicJsonMappings()
-    .Build();
+    private readonly NpgsqlDataSource _dataSource = Fixture
+        .DataSourceBuilder
+        // .EnableDynamicJsonMappings()
+        .Build();
     private TestDbContext _db;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    public async ValueTask InitializeAsync()
     {
         var adapter = new NpgsqlDbAdapter(_dataSource);
         _db = new TestDbContext(new(adapter, new DbMappers()));
@@ -89,25 +89,19 @@ public partial class PerformanceTests
         await QueryGnissel();
     }
 
-    [OneTimeTearDown]
-    public void OneTimeTearDown()
+    public async ValueTask DisposeAsync()
     {
-        _dataSource.CreateCommand("DROP TABLE users").ExecuteNonQuery();
+        await _dataSource.CreateCommand("DROP TABLE users").ExecuteNonQueryAsync();
+        await _dataSource.DisposeAsync();
     }
 
-    [TearDown]
-    public void TearDown()
-    {
-        _dataSource.CreateCommand("TRUNCATE users RESTART IDENTITY CASCADE").ExecuteNonQuery();
-    }
-
-    [Test]
+    [Fact(Explicit = true)]
     public async Task QueryGnissel()
     {
         await _db.Query<User>($"SELECT * FROM users").ToArrayAsync();
     }
 
-    [Test]
+    [Fact(Explicit = true)]
     public async Task QueryDapper()
     {
         await using var connection = _dataSource.CreateConnection();
@@ -115,7 +109,7 @@ public partial class PerformanceTests
         var array = result.ToArray();
     }
 
-    [Test]
+    [Fact(Explicit = true)]
     public async Task QueryGnisselTyped()
     {
         var adapter = new NpgsqlDbAdapter(_dataSource);

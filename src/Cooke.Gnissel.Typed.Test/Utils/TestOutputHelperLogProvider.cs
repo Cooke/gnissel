@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Xunit.Abstractions;
 
 namespace Cooke.Gnissel.Typed.Test.Utils;
 

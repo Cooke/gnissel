@@ -8,28 +8,29 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class MigrationTests
+public partial class MigrationTests : IClassFixture<ClassLifetime<MigrationTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private DbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
 
-    [OneTimeSetUp]
-    public void Setup()
+    static Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         var adapter = new NpgsqlDbAdapter(_dataSource);
         _db = new DbContext(new(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
+        return Task.CompletedTask;
     }
 
-    [SetUp]
-    public Task SetUp() => Cleanup();
+    public async ValueTask InitializeAsync() => await Cleanup();
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await Cleanup();
     }
 
-    private async Task Cleanup() =>
+    private static async Task Cleanup() =>
         await _dataSource
             .CreateCommand(
                 "DROP TABLE IF EXISTS __migration_history, mig_users, mig_a, mig_b, mig_c"
@@ -50,7 +51,7 @@ public partial class MigrationTests
     private async Task<string[]> History() =>
         await _db.Query<string>($"SELECT id FROM __migration_history ORDER BY id").ToArrayAsync();
 
-    [Test]
+    [Fact]
     public async Task Migrate()
     {
         var migrations = new List<FuncMigration>()
@@ -70,14 +71,10 @@ public partial class MigrationTests
             ),
         };
         await _db.Migrate(migrations);
-        await Assert.DoesNotThrowAsync(async () =>
-            await _db.Query<string>($"SELECT id FROM mig_users").ToArrayAsync()
-        );
+        Assert.Null(await Record.ExceptionAsync(async () =>
+            await _db.Query<string>($"SELECT id FROM mig_users").ToArrayAsync()));
 
-        await Assert.ThatAsync(
-            async () => await _db.Query<string>($"SELECT name FROM mig_users").ToArrayAsync(),
-            Throws.TypeOf<PostgresException>()
-        );
+        await Assert.ThrowsAsync<PostgresException>(async () => await _db.Query<string>($"SELECT name FROM mig_users").ToArrayAsync());
 
         migrations.Add(
             new FuncMigration(
@@ -89,16 +86,12 @@ public partial class MigrationTests
         );
 
         await _db.Migrate(migrations);
-        await Assert.DoesNotThrowAsync(async () =>
-            await _db.Query<string>($"SELECT name FROM mig_users").ToArrayAsync()
-        );
-        Assert.That(
-            await History(),
-            Is.EqualTo(new[] { "add name to users table", "create users table" })
-        );
+        Assert.Null(await Record.ExceptionAsync(async () =>
+            await _db.Query<string>($"SELECT name FROM mig_users").ToArrayAsync()));
+        Assert.Equal(new[] { "add name to users table", "create users table" }, await History());
     }
 
-    [Test]
+    [Fact]
     public async Task RerunAppliesEachMigrationOnce()
     {
         var runs = 0;
@@ -128,18 +121,18 @@ public partial class MigrationTests
         await _db.Migrate(migrations);
         await _db.Migrate(migrations);
 
-        Assert.That(runs, Is.EqualTo(2));
-        Assert.That(await History(), Is.EqualTo(new[] { "m1", "m2" }));
+        Assert.Equal(2, runs);
+        Assert.Equal(new[] { "m1", "m2" }, await History());
     }
 
-    [Test]
+    [Fact]
     public async Task MigrateWithNoMigrationsCreatesHistoryOnly()
     {
         await _db.Migrate(new List<Migration>());
-        Assert.That(await History(), Is.Empty);
+        Assert.Empty(await History());
     }
 
-    [Test]
+    [Fact]
     public async Task FailingMigrationRollsBackAndIsNotRecorded()
     {
         var failing = new FuncMigration(
@@ -150,25 +143,25 @@ public partial class MigrationTests
                 throw new InvalidOperationException("migration failed");
             }
         );
-        var notReached = new FuncMigration("m3", (_, _) => throw new AssertionException("m3 must not run"));
+        var notReached = new FuncMigration("m3", (_, _) => throw new Xunit.Sdk.XunitException("m3 must not run"));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Migrate([CreateTable("m1", "mig_a"), failing, notReached])
         );
-        Assert.That(ex!.Message, Is.EqualTo("migration failed"));
+        Assert.Equal("migration failed", ex!.Message);
 
-        Assert.That(await TableExists("mig_a"), Is.True, "earlier migration stays applied");
-        Assert.That(await TableExists("mig_b"), Is.False, "failing migration is rolled back");
-        Assert.That(await History(), Is.EqualTo(new[] { "m1" }));
+        Assert.True(await TableExists("mig_a"), "earlier migration stays applied");
+        Assert.False(await TableExists("mig_b"), "failing migration is rolled back");
+        Assert.Equal(new[] { "m1" }, await History());
 
         // The lock was released and the failed migration is retried when fixed
         await _db.Migrate([CreateTable("m1", "mig_a"), CreateTable("m2", "mig_b"), CreateTable("m3", "mig_c")]);
-        Assert.That(await History(), Is.EqualTo(new[] { "m1", "m2", "m3" }));
-        Assert.That(await TableExists("mig_b"), Is.True);
-        Assert.That(await TableExists("mig_c"), Is.True);
+        Assert.Equal(new[] { "m1", "m2", "m3" }, await History());
+        Assert.True(await TableExists("mig_b"));
+        Assert.True(await TableExists("mig_c"));
     }
 
-    [Test]
+    [Fact]
     public async Task ConcurrentMigrateAppliesEachMigrationExactlyOnce()
     {
         var runs = 0;
@@ -201,11 +194,11 @@ public partial class MigrationTests
             .ToArray();
         await Task.WhenAll(contexts.Select(c => Task.Run(async () => await c.Migrate(migrations))));
 
-        Assert.That(runs, Is.EqualTo(2));
-        Assert.That(await History(), Is.EqualTo(new[] { "m1", "m2" }));
+        Assert.Equal(2, runs);
+        Assert.Equal(new[] { "m1", "m2" }, await History());
     }
 
-    [Test]
+    [Fact]
     public async Task PreCancelledTokenThrows()
     {
         using var cts = new CancellationTokenSource();
@@ -213,11 +206,8 @@ public partial class MigrationTests
         var runs = 0;
         var migration = new FuncMigration("m1", (_, _) => { runs++; return ValueTask.CompletedTask; });
 
-        await Assert.ThatAsync(
-            async () => await _db.Migrate([migration], cts.Token),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(runs, Is.EqualTo(0));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.Migrate([migration], cts.Token));
+        Assert.Equal(0, runs);
     }
 
     [DbMappers]

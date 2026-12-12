@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class RowLevelSecurityTests
+public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLevelSecurityTests>>, IOneTimeSetup, IAsyncLifetime
 {
     private const string Role = "gnissel_rls_user";
     private const string RolePassword = "rls_pw";
@@ -21,14 +21,13 @@ public partial class RowLevelSecurityTests
 
     private static readonly AsyncLocal<Guid?> AmbientTenant = new();
 
-    private NpgsqlDataSource _adminDataSource = null!;
-    private NpgsqlDataSource _appDataSource = null!;
-    private NpgsqlDataSource _singleConnectionDataSource = null!;
-    private AppDb _db = null!;
-    private AppDb _singleConnectionDb = null!;
+    private static NpgsqlDataSource _adminDataSource = null!;
+    private static NpgsqlDataSource _appDataSource = null!;
+    private static NpgsqlDataSource _singleConnectionDataSource = null!;
+    private static AppDb _db = null!;
+    private static AppDb _singleConnectionDb = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
         _adminDataSource = Fixture.DataSourceBuilder.Build();
 
@@ -76,8 +75,7 @@ public partial class RowLevelSecurityTests
         await adminDb.EnableTenantIsolationAsync("rls_docs");
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await _appDataSource.DisposeAsync();
         await _singleConnectionDataSource.DisposeAsync();
@@ -86,8 +84,7 @@ public partial class RowLevelSecurityTests
         await _adminDataSource.DisposeAsync();
     }
 
-    [SetUp]
-    public async Task SeedData()
+    public async ValueTask InitializeAsync()
     {
         // The admin is a superuser and bypasses RLS: seed both tenants explicitly
         await _adminDataSource.CreateCommand("TRUNCATE rls_docs").ExecuteNonQueryAsync();
@@ -104,7 +101,9 @@ public partial class RowLevelSecurityTests
         AmbientTenant.Value = null;
     }
 
-    private NpgsqlDataSource CreateRoleDataSource(int maxPoolSize)
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private static NpgsqlDataSource CreateRoleDataSource(int maxPoolSize)
     {
         var csb = Fixture.CreateConnectionStringBuilder();
         csb.Username = Role;
@@ -123,34 +122,34 @@ public partial class RowLevelSecurityTests
 
     // ---- isolation ----
 
-    [Test]
+    [Fact]
     public async Task TenantSeesOnlyOwnRows()
     {
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantA))), Is.EqualTo(new[] { "a1", "a2" }));
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantA))));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))));
     }
 
-    [Test]
+    [Fact]
     public async Task TupleSyntaxSetsSessionVariable()
     {
         var db = _db.WithSessionVariables(("app.tenant_id", TenantB.ToString()));
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task InsertWithoutTenantColumnUsesCurrentTenantAsDefault()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
         var affected = await db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({10}, {"a-new"})");
-        Assert.That(affected, Is.EqualTo(1));
+        Assert.Equal(1, affected);
 
         var tenantId = await _adminDataSource
             .CreateCommand("SELECT tenant_id FROM rls_docs WHERE id = 10")
             .ExecuteScalarAsync();
-        Assert.That(tenantId, Is.EqualTo(TenantA));
+        Assert.Equal(TenantA, tenantId);
     }
 
-    [Test]
+    [Fact]
     public async Task InsertForAnotherTenantIsRejected()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
@@ -159,21 +158,21 @@ public partial class RowLevelSecurityTests
                 $"INSERT INTO rls_docs (id, tenant_id, title) VALUES ({11}, {TenantB}, {"evil"})"
             )
         );
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))));
     }
 
-    [Test]
+    [Fact]
     public async Task UpdateAndDeleteCannotTouchOtherTenantsRows()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
 
-        Assert.That(await db.NonQuery($"UPDATE rls_docs SET title = {"hacked"} WHERE id = {3}"), Is.EqualTo(0));
-        Assert.That(await db.NonQuery($"DELETE FROM rls_docs WHERE id = {3}"), Is.EqualTo(0));
+        Assert.Equal(0, await db.NonQuery($"UPDATE rls_docs SET title = {"hacked"} WHERE id = {3}"));
+        Assert.Equal(0, await db.NonQuery($"DELETE FROM rls_docs WHERE id = {3}"));
 
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))));
     }
 
-    [Test]
+    [Fact]
     public async Task UpdateCannotMoveRowToAnotherTenant()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
@@ -182,45 +181,45 @@ public partial class RowLevelSecurityTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task NonQueryReturnsRowsAffectedWithSessionVariables()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
 
-        Assert.That(await db.NonQuery($"UPDATE rls_docs SET title = title || '!'"), Is.EqualTo(2));
-        Assert.That(await db.NonQuery($"UPDATE rls_docs SET title = {"x"} WHERE id = {1}"), Is.EqualTo(1));
-        Assert.That(await db.NonQuery($"DELETE FROM rls_docs WHERE id = {999}"), Is.EqualTo(0));
-        Assert.That(await db.NonQuery($"DELETE FROM rls_docs"), Is.EqualTo(2));
+        Assert.Equal(2, await db.NonQuery($"UPDATE rls_docs SET title = title || '!'"));
+        Assert.Equal(1, await db.NonQuery($"UPDATE rls_docs SET title = {"x"} WHERE id = {1}"));
+        Assert.Equal(0, await db.NonQuery($"DELETE FROM rls_docs WHERE id = {999}"));
+        Assert.Equal(2, await db.NonQuery($"DELETE FROM rls_docs"));
     }
 
-    [Test]
+    [Fact]
     public async Task MultipleSessionVariablesAreAllSet()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA), new SessionVariable("app.user", "alice"));
         var result = await db.QuerySingle<(string Tenant, string User)>(
             $"SELECT current_setting('app.tenant_id'), current_setting('app.user')"
         );
-        Assert.That(result, Is.EqualTo((TenantA.ToString(), "alice")));
+        Assert.Equal((TenantA.ToString(), "alice"), result);
     }
 
-    [Test]
+    [Fact]
     public async Task SessionVariableValueIsParameterized()
     {
         var evil = "x'; DROP TABLE rls_docs; --";
         var db = _db.WithSessionVariables(new SessionVariable("app.note", evil));
-        Assert.That(await db.QuerySingle<string>($"SELECT current_setting('app.note')"), Is.EqualTo(evil));
-        Assert.That(await _adminDataSource.CreateCommand("SELECT count(*) FROM rls_docs").ExecuteScalarAsync(), Is.EqualTo(3L));
+        Assert.Equal(evil, await db.QuerySingle<string>($"SELECT current_setting('app.note')"));
+        Assert.Equal(3L, await _adminDataSource.CreateCommand("SELECT count(*) FROM rls_docs").ExecuteScalarAsync());
     }
 
     // ---- fail closed ----
 
-    [Test]
+    [Fact]
     public async Task ContextWithoutSessionVariablesSeesNoRows()
     {
-        Assert.That(await TitlesAsync(_db), Is.Empty);
+        Assert.Empty(await TitlesAsync(_db));
     }
 
-    [Test]
+    [Fact]
     public async Task ContextWithoutSessionVariablesCannotInsert()
     {
         await Assert.ThrowsAsync<PostgresException>(async () =>
@@ -231,46 +230,46 @@ public partial class RowLevelSecurityTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task ContextWithoutSessionVariablesCannotUpdateOrDelete()
     {
-        Assert.That(await _db.NonQuery($"UPDATE rls_docs SET title = 'x'"), Is.EqualTo(0));
-        Assert.That(await _db.NonQuery($"DELETE FROM rls_docs"), Is.EqualTo(0));
-        Assert.That(await _adminDataSource.CreateCommand("SELECT count(*) FROM rls_docs").ExecuteScalarAsync(), Is.EqualTo(3L));
+        Assert.Equal(0, await _db.NonQuery($"UPDATE rls_docs SET title = 'x'"));
+        Assert.Equal(0, await _db.NonQuery($"DELETE FROM rls_docs"));
+        Assert.Equal(3L, await _adminDataSource.CreateCommand("SELECT count(*) FROM rls_docs").ExecuteScalarAsync());
     }
 
-    [Test]
+    [Fact]
     public async Task TenantDoesNotLeakToNextStatementOnReusedPooledConnection()
     {
         // Pool size 1: every statement below runs on the same physical connection
         var tenantDb = _singleConnectionDb.WithSessionVariables(Tenant(TenantA));
-        Assert.That(await TitlesAsync(tenantDb), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(tenantDb));
 
-        Assert.That(await TitlesAsync(_singleConnectionDb), Is.Empty);
+        Assert.Empty(await TitlesAsync(_singleConnectionDb));
 
         var otherTenantDb = _singleConnectionDb.WithSessionVariables(Tenant(TenantB));
-        Assert.That(await TitlesAsync(otherTenantDb), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(otherTenantDb));
 
-        Assert.That(await TitlesAsync(_singleConnectionDb), Is.Empty);
+        Assert.Empty(await TitlesAsync(_singleConnectionDb));
         await Assert.ThrowsAsync<PostgresException>(async () =>
             await _singleConnectionDb.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({20}, {"leak"})")
         );
     }
 
-    [Test]
+    [Fact]
     public async Task TenantDoesNotLeakAfterTransactionOnReusedPooledConnection()
     {
         await _singleConnectionDb
             .WithSessionVariables(Tenant(TenantA))
             .Transaction(async tx =>
             {
-                Assert.That(await TitlesAsync(tx), Is.EqualTo(new[] { "a1", "a2" }));
+                Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(tx));
             });
 
-        Assert.That(await TitlesAsync(_singleConnectionDb), Is.Empty);
+        Assert.Empty(await TitlesAsync(_singleConnectionDb));
     }
 
-    [Test]
+    [Fact]
     public async Task TenantDoesNotLeakAfterFailedStatementOnReusedPooledConnection()
     {
         var tenantDb = _singleConnectionDb.WithSessionVariables(Tenant(TenantA));
@@ -278,35 +277,35 @@ public partial class RowLevelSecurityTests
             await tenantDb.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({1}, {"dup"})")
         );
 
-        Assert.That(await TitlesAsync(_singleConnectionDb), Is.Empty);
+        Assert.Empty(await TitlesAsync(_singleConnectionDb));
     }
 
     // ---- provider overload / ambient tenant ----
 
-    [Test]
+    [Fact]
     public async Task ProviderOverloadResolvesTenantForEachStatement()
     {
         var db = _db.WithSessionVariables(() => [Tenant(AmbientTenant.Value!.Value)]);
 
         AmbientTenant.Value = TenantA;
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(db));
         AmbientTenant.Value = TenantB;
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task ProviderOverloadIsEvaluatedOnEachExecutionOfTheSameQuery()
     {
         var db = _db.WithSessionVariables(() => [Tenant(AmbientTenant.Value!.Value)]);
         var query = db.Query<string>($"SELECT title FROM rls_docs ORDER BY id");
 
         AmbientTenant.Value = TenantA;
-        Assert.That(await query.ToArrayAsync(), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await query.ToArrayAsync());
         AmbientTenant.Value = TenantB;
-        Assert.That(await query.ToArrayAsync(), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await query.ToArrayAsync());
     }
 
-    [Test]
+    [Fact]
     public async Task ParallelQueriesOnSingletonContextNeverMixTenants()
     {
         var db = _db.WithSessionVariables(() => [Tenant(AmbientTenant.Value!.Value)]);
@@ -325,17 +324,14 @@ public partial class RowLevelSecurityTests
             .ToArray();
         var results = await Task.WhenAll(tasks);
 
-        Assert.That(results, Has.Length.EqualTo(120));
+        Assert.Equal(120, results.Length);
         foreach (var (expected, titles) in results)
         {
-            Assert.That(
-                titles,
-                expected == TenantA ? Is.EqualTo(new[] { "a1", "a2" }) : Is.EqualTo(new[] { "b1" })
-            );
+            Assert.Equal(expected == TenantA ? new[] { "a1", "a2" } : new[] { "b1" }, titles);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task ParallelQueriesOnSinglePooledConnectionNeverMixTenants()
     {
         // Pool size 1 serializes the queries over one physical connection
@@ -353,38 +349,35 @@ public partial class RowLevelSecurityTests
         );
         foreach (var (expected, titles) in results)
         {
-            Assert.That(
-                titles,
-                expected == TenantA ? Is.EqualTo(new[] { "a1", "a2" }) : Is.EqualTo(new[] { "b1" })
-            );
+            Assert.Equal(expected == TenantA ? new[] { "a1", "a2" } : new[] { "b1" }, titles);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task ProviderThatThrowsPreventsExecution()
     {
         var db = _db.WithSessionVariables(
             () => AmbientTenant.Value is { } t ? [Tenant(t)] : throw new InvalidOperationException("no tenant")
         );
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await TitlesAsync(db));
-        Assert.That(ex!.Message, Is.EqualTo("no tenant"));
+        Assert.Equal("no tenant", ex!.Message);
     }
 
-    [Test]
+    [Fact]
     public async Task ProviderReturningEmptyListFailsClosed()
     {
         var db = _db.WithSessionVariables(() => []);
-        Assert.That(await TitlesAsync(db), Is.Empty);
+        Assert.Empty(await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task ProviderReturningNullThrows()
     {
         var db = _db.WithSessionVariables(() => null!);
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task ProviderReturningInvalidVariableThrowsArgumentException()
     {
         var db = _db.WithSessionVariables(() => [new SessionVariable("app.tenant_id", null!)]);
@@ -393,42 +386,39 @@ public partial class RowLevelSecurityTests
 
     // ---- transactions ----
 
-    [Test]
+    [Fact]
     public async Task TransactionAppliesTenantToEveryStatement()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
         await db.Transaction(async tx =>
         {
-            Assert.That(await TitlesAsync(tx), Is.EqualTo(new[] { "a1", "a2" }));
+            Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(tx));
 
             var inserted = await tx.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({30}, {"a3"})");
-            Assert.That(inserted, Is.EqualTo(1));
+            Assert.Equal(1, inserted);
 
             var count = await tx.QuerySingle<int>($"SELECT count(*)::int FROM rls_docs");
-            Assert.That(count, Is.EqualTo(3));
+            Assert.Equal(3, count);
 
-            Assert.That(await tx.NonQuery($"UPDATE rls_docs SET title = upper(title)"), Is.EqualTo(3));
+            Assert.Equal(3, await tx.NonQuery($"UPDATE rls_docs SET title = upper(title)"));
 
             await tx.Batch(
                 tx.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({31}, {"a4"})"),
                 tx.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({32}, {"a5"})")
             );
-            Assert.That(await tx.QuerySingle<int>($"SELECT count(*)::int FROM rls_docs"), Is.EqualTo(5));
+            Assert.Equal(5, await tx.QuerySingle<int>($"SELECT count(*)::int FROM rls_docs"));
         });
 
-        Assert.That(
-            await TitlesAsync(db),
-            Is.EqualTo(new[] { "A1", "A2", "A3", "a4", "a5" })
-        );
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "A1", "A2", "A3", "a4", "a5" }, await TitlesAsync(db));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))));
 
         var tenants = await _adminDataSource
             .CreateCommand("SELECT count(*) FROM rls_docs WHERE tenant_id = '" + TenantA + "'")
             .ExecuteScalarAsync();
-        Assert.That(tenants, Is.EqualTo(5L));
+        Assert.Equal(5L, tenants);
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionRollsBackTenantScopedWork()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
@@ -439,25 +429,25 @@ public partial class RowLevelSecurityTests
                 throw new InvalidOperationException("boom");
             })
         );
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionWithoutSessionVariablesFailsClosed()
     {
-        await _db.Transaction(async tx => Assert.That(await TitlesAsync(tx), Is.Empty));
+        await _db.Transaction(async tx => Assert.Empty(await TitlesAsync(tx)));
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionInheritsSessionVariablesFromProvider()
     {
         var db = _db.WithSessionVariables(() => [Tenant(AmbientTenant.Value!.Value)]);
         AmbientTenant.Value = TenantB;
         var titles = await db.Transaction(async tx => await TitlesAsync(tx));
-        Assert.That(titles, Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, titles);
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionOfStatementsRespectsTenant()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
@@ -466,11 +456,11 @@ public partial class RowLevelSecurityTests
             db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({51}, {"t2"})")
         );
 
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "a1", "a2", "t1", "t2" }));
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "a1", "a2", "t1", "t2" }, await TitlesAsync(db));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantB))));
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionOfStatementsRollsBackWhenOneIsRejectedByPolicy()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
@@ -480,10 +470,10 @@ public partial class RowLevelSecurityTests
                 db.NonQuery($"INSERT INTO rls_docs (id, tenant_id, title) VALUES ({53}, {TenantB}, {"evil"})")
             )
         );
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public async Task BatchRespectsTenant()
     {
         var db = _db.WithSessionVariables(Tenant(TenantB));
@@ -492,13 +482,13 @@ public partial class RowLevelSecurityTests
             db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({61}, {"b3"})"),
             db.NonQuery($"UPDATE rls_docs SET title = title || '!' WHERE id = {1}") // tenant A's row: untouched
         );
-        Assert.That(affected, Is.EqualTo(2));
+        Assert.Equal(2, affected);
 
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "b1", "b2", "b3" }));
-        Assert.That(await TitlesAsync(_db.WithSessionVariables(Tenant(TenantA))), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "b1", "b2", "b3" }, await TitlesAsync(db));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(_db.WithSessionVariables(Tenant(TenantA))));
     }
 
-    [Test]
+    [Fact]
     public async Task BatchWithoutSessionVariablesCannotInsert()
     {
         await Assert.ThrowsAsync<PostgresException>(async () =>
@@ -506,36 +496,36 @@ public partial class RowLevelSecurityTests
         );
     }
 
-    [Test]
+    [Fact]
     public async Task EmptyBatchWithSessionVariablesIsNoOp()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
-        Assert.That(await db.Batch(), Is.EqualTo(0));
+        Assert.Equal(0, await db.Batch());
     }
 
     // ---- context switching and validation ----
 
-    [Test]
+    [Fact]
     public async Task WithoutSessionVariablesRemovesTenant()
     {
         var tenantDb = _db.WithSessionVariables(Tenant(TenantA));
-        Assert.That(tenantDb.Options.HasSessionVariables, Is.True);
+        Assert.True(tenantDb.Options.HasSessionVariables);
 
         var plain = tenantDb.WithoutSessionVariables();
-        Assert.That(plain.Options.HasSessionVariables, Is.False);
-        Assert.That(await TitlesAsync(plain), Is.Empty);
+        Assert.False(plain.Options.HasSessionVariables);
+        Assert.Empty(await TitlesAsync(plain));
         // the original is unchanged
-        Assert.That(await TitlesAsync(tenantDb), Is.EqualTo(new[] { "a1", "a2" }));
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(tenantDb));
     }
 
-    [Test]
+    [Fact]
     public async Task WithSessionVariablesReplacesPreviousVariables()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA)).WithSessionVariables(Tenant(TenantB));
-        Assert.That(await TitlesAsync(db), Is.EqualTo(new[] { "b1" }));
+        Assert.Equal(new[] { "b1" }, await TitlesAsync(db));
     }
 
-    [Test]
+    [Fact]
     public void EmptyOrNullVariableNameThrows()
     {
         Assert.Throws<ArgumentException>(() => _db.WithSessionVariables(new SessionVariable("", "x")));
@@ -543,13 +533,13 @@ public partial class RowLevelSecurityTests
         Assert.Throws<ArgumentException>(() => _db.WithSessionVariables(new SessionVariable(null!, "x")));
     }
 
-    [Test]
+    [Fact]
     public void NullVariableValueThrows()
     {
         Assert.Throws<ArgumentException>(() => _db.WithSessionVariables(new SessionVariable("app.tenant_id", null!)));
     }
 
-    [Test]
+    [Fact]
     public void NullVariablesArrayOrProviderThrows()
     {
         Assert.Throws<ArgumentNullException>(() => _db.Options.WithSessionVariables((SessionVariable[])null!));
@@ -558,7 +548,7 @@ public partial class RowLevelSecurityTests
         );
     }
 
-    [Test]
+    [Fact]
     public void VariablesAreCopiedWhenConfigured()
     {
         var variables = new[] { Tenant(TenantA) };
@@ -566,38 +556,38 @@ public partial class RowLevelSecurityTests
         variables[0] = Tenant(TenantB);
 
         var rendered = db.Options.RenderSessionVariables();
-        Assert.That(rendered!.Parameters[1].Value, Is.EqualTo(TenantA.ToString()));
+        Assert.Equal(TenantA.ToString(), rendered!.Parameters[1].Value);
     }
 
     // ---- typed tables ----
 
-    [Test]
+    [Fact]
     public async Task TypedTableIsTenantFiltered()
     {
         var a = _db.WithSessionVariables(Tenant(TenantA));
         var b = _db.WithSessionVariables(Tenant(TenantB));
 
-        Assert.That((await a.Docs.ToArrayAsync()).Select(x => x.Title), Is.EquivalentTo(new[] { "a1", "a2" }));
-        Assert.That((await b.Docs.ToArrayAsync()).Select(x => x.Title), Is.EquivalentTo(new[] { "b1" }));
-        Assert.That(await _db.Docs.ToArrayAsync(), Is.Empty);
+        Assert.Equal(new[] { "a1", "a2" }.Order(), ((await a.Docs.ToArrayAsync()).Select(x => x.Title)).Order());
+        Assert.Equal(new[] { "b1" }.Order(), ((await b.Docs.ToArrayAsync()).Select(x => x.Title)).Order());
+        Assert.Empty(await _db.Docs.ToArrayAsync());
 
         var filtered = await a.Docs.Where(x => x.Title == "a2").ToArrayAsync();
-        Assert.That(filtered.Select(x => x.Id), Is.EqualTo(new[] { 2 }));
+        Assert.Equal(new[] { 2 }, filtered.Select(x => x.Id));
     }
 
-    [Test]
+    [Fact]
     public async Task TypedTableInsertUsesTenantScopedContext()
     {
         var a = _db.WithSessionVariables(Tenant(TenantA));
         await a.Docs.Insert(new RlsDoc(80, TenantA, "typed"));
-        Assert.That((await a.Docs.ToArrayAsync()).Select(x => x.Title), Does.Contain("typed"));
+        Assert.Contains("typed", (await a.Docs.ToArrayAsync()).Select(x => x.Title));
 
         await Assert.ThrowsAsync<PostgresException>(async () =>
             await a.Docs.Insert(new RlsDoc(81, TenantB, "evil"))
         );
     }
 
-    [Test]
+    [Fact]
     public async Task TypedTableInTransactionIsTenantFiltered()
     {
         var a = _db.WithSessionVariables(Tenant(TenantA));
@@ -605,13 +595,13 @@ public partial class RowLevelSecurityTests
         {
             await tx.Docs.Insert(new RlsDoc(82, TenantA, "in-tx"));
             var docs = await tx.Docs.ToArrayAsync();
-            Assert.That(docs.Select(x => x.Title), Is.EquivalentTo(new[] { "a1", "a2", "in-tx" }));
+            Assert.Equal(new[] { "a1", "a2", "in-tx" }.Order(), (docs.Select(x => x.Title)).Order());
         });
     }
 
     // ---- statements generated by the library ----
 
-    [Test]
+    [Fact]
     public void EnableTenantIsolationRejectsUnsafeInput()
     {
         Assert.Throws<ArgumentException>(
@@ -625,15 +615,15 @@ public partial class RowLevelSecurityTests
         );
     }
 
-    [Test]
+    [Fact]
     public void EnableTenantIsolationWithoutDefaultGeneratesFewerStatements()
     {
         var withDefault = RowLevelSecurity.EnableTenantIsolation("t");
         var withoutDefault = RowLevelSecurity.EnableTenantIsolation("t", setColumnDefault: false);
-        Assert.That(withDefault, Has.Length.EqualTo(withoutDefault.Length + 1));
+        Assert.Equal(withoutDefault.Length + 1, withDefault.Length);
     }
 
-    [Test]
+    [Fact]
     public async Task EnableTenantIsolationIsIdempotentAndSupportsIntegerTenants()
     {
         await _adminDataSource
@@ -660,16 +650,10 @@ public partial class RowLevelSecurityTests
             }
 
             var db = _db.WithSessionVariables(("app.org_id", "2"));
-            Assert.That(
-                await db.Query<string>($"SELECT title FROM rls_int_docs").ToArrayAsync(),
-                Is.EqualTo(new[] { "two" })
-            );
+            Assert.Equal(new[] { "two" }, await db.Query<string>($"SELECT title FROM rls_int_docs").ToArrayAsync());
             await db.NonQuery($"INSERT INTO rls_int_docs (id, title) VALUES ({3}, {"three"})");
-            Assert.That(
-                await _adminDataSource.CreateCommand("SELECT org_id FROM rls_int_docs WHERE id = 3").ExecuteScalarAsync(),
-                Is.EqualTo(2)
-            );
-            Assert.That(await _db.Query<string>($"SELECT title FROM rls_int_docs").ToArrayAsync(), Is.Empty);
+            Assert.Equal(2, await _adminDataSource.CreateCommand("SELECT org_id FROM rls_int_docs WHERE id = 3").ExecuteScalarAsync());
+            Assert.Empty(await _db.Query<string>($"SELECT title FROM rls_int_docs").ToArrayAsync());
         }
         finally
         {

@@ -2,7 +2,6 @@
 using Cooke.Gnissel.Queries;
 using Cooke.Gnissel.Typed.Queries;
 using Cooke.Gnissel.Typed.Test.Fixtures;
-using Xunit.Abstractions;
 
 namespace Cooke.Gnissel.Typed.Test;
 

@@ -10,14 +10,14 @@ using Npgsql;
 namespace Cooke.Gnissel.Test;
 
 /// <summary>Transactions made of statements (<c>db.Transaction(params INonQuery[])</c>) and batches.</summary>
-public partial class TransactionTests
+public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private TestDbContext _db = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static TestDbContext _db = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         var adapter = new NpgsqlDbAdapter(_dataSource);
         _db = new TestDbContext(new(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
 
@@ -35,14 +35,14 @@ public partial class TransactionTests
             .ExecuteNonQueryAsync();
     }
 
-    [TearDown]
-    public async Task TearDown()
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
     {
         await _dataSource.CreateCommand("TRUNCATE stmt_users").ExecuteNonQueryAsync();
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await _dataSource.CreateCommand("DROP TABLE stmt_users").ExecuteNonQueryAsync();
     }
@@ -50,15 +50,15 @@ public partial class TransactionTests
     private async Task<User[]> AllUsers() =>
         await _db.Query<User>($"SELECT * FROM stmt_users ORDER BY id").ToArrayAsync();
 
-    [Test]
+    [Fact]
     public async Task Transaction()
     {
         await _db.Transaction(_db.Users.Insert(new User(1, "Bob", 25)));
 
-        Assert.That(await AllUsers(), Is.EqualTo(new[] { new User(1, "Bob", 25) }));
+        Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionWithMultipleStatements()
     {
         await _db.Transaction(
@@ -67,13 +67,10 @@ public partial class TransactionTests
             _db.NonQuery($"UPDATE stmt_users SET age = age + 1")
         );
 
-        Assert.That(
-            await AllUsers(),
-            Is.EqualTo(new[] { new User(1, "Bob", 26), new User(2, "Alice", 31) })
-        );
+        Assert.Equal(new[] { new User(1, "Bob", 26), new User(2, "Alice", 31) }, await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionFromEnumerable()
     {
         var statements = Enumerable
@@ -82,64 +79,55 @@ public partial class TransactionTests
 
         await _db.Transaction(statements);
 
-        Assert.That(await AllUsers(), Has.Length.EqualTo(5));
+        Assert.Equal(5, (await AllUsers()).Length);
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionAbort()
     {
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Transaction(
                     _db.Users.Insert(new User(1, "Bob", 25)),
                     _db.Users.Insert(new User(1, "Bob", 25))
-                ),
-            Throws.InstanceOf<PostgresException>()
-        );
+                ));
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionAbortDoesNotUndoEarlierCommittedWork()
     {
         await _db.Transaction(_db.Users.Insert(new User(1, "Bob", 25)));
 
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Transaction(
                     _db.Users.Insert(new User(2, "Alice", 30)),
                     _db.Users.Insert(new User(1, "Dup", 1))
-                ),
-            Throws.InstanceOf<PostgresException>()
-        );
+                ));
 
-        Assert.That(await AllUsers(), Is.EqualTo(new[] { new User(1, "Bob", 25) }));
+        Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task EmptyTransactionIsNoOp()
     {
         await _db.Transaction();
         await _db.Transaction(Array.Empty<INonQuery>());
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task TransactionWithPreCancelledTokenThrowsAndDoesNothing()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThatAsync(
-            async () =>
-                await _db.Transaction([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(await AllUsers(), Is.Empty);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                await _db.Transaction([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token));
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task BatchExecutesAllStatements()
     {
         await _db.Batch(
@@ -148,10 +136,10 @@ public partial class TransactionTests
             _db.Users.Insert(new User(3, "Slurf", 35))
         );
 
-        Assert.That(await AllUsers(), Has.Length.EqualTo(3));
+        Assert.Equal(3, (await AllUsers()).Length);
     }
 
-    [Test]
+    [Fact]
     public async Task BatchReturnsTotalAffectedRows()
     {
         var affected = await _db.Batch(
@@ -159,17 +147,17 @@ public partial class TransactionTests
             _db.Users.Insert(new User(2, "Alice", 30)),
             _db.Users.Insert(new User(3, "Slurf", 35))
         );
-        Assert.That(affected, Is.EqualTo(3));
+        Assert.Equal(3, affected);
 
         affected = await _db.Batch(
             _db.NonQuery($"UPDATE stmt_users SET age = 1 WHERE id < {3}"), // 2
             _db.NonQuery($"DELETE FROM stmt_users WHERE id = {3}"), // 1
             _db.NonQuery($"DELETE FROM stmt_users WHERE id = {99}") // 0
         );
-        Assert.That(affected, Is.EqualTo(3));
+        Assert.Equal(3, affected);
     }
 
-    [Test]
+    [Fact]
     public async Task BatchFromEnumerable()
     {
         var affected = await _db.Batch(
@@ -179,43 +167,37 @@ public partial class TransactionTests
                 _db.Users.Insert(new User(2, "Alice", 30)),
             }.AsEnumerable()
         );
-        Assert.That(affected, Is.EqualTo(2));
+        Assert.Equal(2, affected);
     }
 
-    [Test]
+    [Fact]
     public async Task EmptyBatchIsNoOpReturningZero()
     {
-        Assert.That(await _db.Batch(), Is.EqualTo(0));
-        Assert.That(await _db.Batch(Array.Empty<INonQuery>().AsEnumerable()), Is.EqualTo(0));
-        Assert.That(await _db.Batch(new List<INonQuery>()), Is.EqualTo(0));
+        Assert.Equal(0, await _db.Batch());
+        Assert.Equal(0, await _db.Batch(Array.Empty<INonQuery>().AsEnumerable()));
+        Assert.Equal(0, await _db.Batch(new List<INonQuery>()));
     }
 
-    [Test]
+    [Fact]
     public async Task BatchIsAtomic()
     {
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<PostgresException>(async () =>
                 await _db.Batch(
                     _db.Users.Insert(new User(1, "Bob", 25)),
                     _db.Users.Insert(new User(1, "Dup", 25))
-                ),
-            Throws.InstanceOf<PostgresException>()
-        );
+                ));
 
-        Assert.That(await AllUsers(), Is.Empty);
+        Assert.Empty(await AllUsers());
     }
 
-    [Test]
+    [Fact]
     public async Task BatchWithPreCancelledTokenThrows()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThatAsync(
-            async () => await _db.Batch([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token),
-            Throws.InstanceOf<OperationCanceledException>()
-        );
-        Assert.That(await AllUsers(), Is.Empty);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _db.Batch([_db.Users.Insert(new User(1, "Bob", 25))], cts.Token));
+        Assert.Empty(await AllUsers());
     }
 
     private class TestDbContext(DbOptions options) : DbContext(options), IDbContext<TestDbContext>

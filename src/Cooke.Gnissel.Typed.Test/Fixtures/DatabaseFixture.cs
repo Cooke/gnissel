@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Testcontainers.PostgreSql;
-using Xunit.Abstractions;
 
 #endregion
 
@@ -18,7 +17,7 @@ public class DatabaseFixture : IDisposable
     private readonly PostgreSqlContainer _postgres;
     private ITestOutputHelper? _testOutputHelper;
 
-    public DatabaseFixture(IMessageSink messageSink)
+    public DatabaseFixture()
     {
         var services = new ServiceCollection();
 

@@ -1,9 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <!-- Run through the VSTest adapter (xunit.runner.visualstudio) so that plain "dotnet test" works with the .NET 10+ SDK -->
+        <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
         <IsTestProject>true</IsTestProject>
-        <!-- NUnit1032: data sources are shared with the fixture's container and disposed with it -->
-        <NoWarn>$(NoWarn);NUnit1032</NoWarn>
+        <!-- Tests do not take part in cooperative cancellation -->
+        <NoWarn>$(NoWarn);xUnit1051</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>
@@ -11,9 +14,8 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
         <PackageReference Include="Microsoft.Extensions.Logging.Console" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" />
-        <PackageReference Include="NUnit" />
-        <PackageReference Include="NUnit3TestAdapter" />
-        <PackageReference Include="NUnit.Analyzers" />
+        <PackageReference Include="xunit.v3" />
+        <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
         <PackageReference Include="coverlet.collector" />
         <PackageReference Include="Testcontainers.PostgreSql" />
     </ItemGroup>

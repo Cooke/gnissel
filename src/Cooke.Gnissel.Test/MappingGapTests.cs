@@ -13,17 +13,17 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-public partial class MappingGapTests
+public partial class MappingGapTests : IClassFixture<ClassLifetime<MappingGapTests>>, IOneTimeSetup, IAsyncLifetime
 {
-    private readonly NpgsqlDataSource _dataSource = Fixture.DataSourceBuilder.Build();
-    private DbContext _db = null!;
-    private DbContext _prefixedDb = null!;
-    private DbContext _stringDb = null!;
-    private DbContext _integerDb = null!;
+    private static NpgsqlDataSource _dataSource = null!;
+    private static DbContext _db = null!;
+    private static DbContext _prefixedDb = null!;
+    private static DbContext _stringDb = null!;
+    private static DbContext _integerDb = null!;
 
-    [OneTimeSetUp]
-    public async Task Setup()
+    static async Task IOneTimeSetup.OneTimeSetUp()
     {
+        _dataSource = Fixture.DataSourceBuilder.Build();
         var adapter = new NpgsqlDbAdapter(_dataSource);
         _db = new DbContext(new DbOptions(adapter, new Mappers(new SnakeCaseDbNameProvider())));
         _prefixedDb = new DbContext(new DbOptions(adapter, new Mappers(new PrefixingNameProvider())));
@@ -53,36 +53,36 @@ public partial class MappingGapTests
             .ExecuteNonQueryAsync();
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    static async Task IOneTimeSetup.OneTimeTearDown()
     {
         await _dataSource.CreateCommand("DROP TABLE gap_enums, gap_people").ExecuteNonQueryAsync();
     }
 
-    [TearDown]
-    public async Task TearDown()
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
     {
         await _dataSource.CreateCommand("TRUNCATE gap_enums, gap_people").ExecuteNonQueryAsync();
     }
 
     // ---- [DbName] ----
 
-    [Test]
+    [Fact]
     public async Task DbNameOnConstructorParameter()
     {
         var result = await _db.QuerySingle<RenamedRecord>($"SELECT 1 AS id, 'Bob' AS full_name");
-        Assert.That(result, Is.EqualTo(new RenamedRecord(1, "Bob")));
+        Assert.Equal(new RenamedRecord(1, "Bob"), result);
     }
 
-    [Test]
+    [Fact]
     public async Task DbNameOnProperty()
     {
         var result = await _db.QuerySingle<RenamedClass>($"SELECT 1 AS id, 'Bob' AS full_name");
-        Assert.That(result.Id, Is.EqualTo(1));
-        Assert.That(result.Name, Is.EqualTo("Bob"));
+        Assert.Equal(1, result.Id);
+        Assert.Equal("Bob", result.Name);
     }
 
-    [Test]
+    [Fact]
     public async Task DbNameIsUsedWhenWriting()
     {
         await _db.NonQuery($"INSERT INTO gap_people (id, full_name) VALUES ({1}, {"Bob"})");
@@ -90,69 +90,69 @@ public partial class MappingGapTests
         await people.Insert(new Person(2, "Alice", 30, null));
 
         var names = await _db.Query<string>($"SELECT full_name FROM gap_people ORDER BY id").ToArrayAsync();
-        Assert.That(names, Is.EqualTo(new[] { "Bob", "Alice" }));
+        Assert.Equal(new[] { "Bob", "Alice" }, names);
     }
 
     // ---- nested complex types ----
 
-    [Test]
+    [Fact]
     public async Task NestedComplexTypeUsesChildColumnNamesWithSnakeCase()
     {
         var result = await _db.QuerySingle<Customer>(
             $"SELECT 1 AS id, 'Queenstreet' AS street_name, 'New York' AS city"
         );
-        Assert.That(result, Is.EqualTo(new Customer(1, new Address("Queenstreet", "New York"))));
+        Assert.Equal(new Customer(1, new Address("Queenstreet", "New York")), result);
     }
 
-    [Test]
+    [Fact]
     public async Task NestedComplexTypeCombinesParentAndChildColumnNames()
     {
         var result = await _prefixedDb.QuerySingle<Customer>(
             $"SELECT 1 AS id, 'Queenstreet' AS address_street_name, 'New York' AS address_city"
         );
-        Assert.That(result, Is.EqualTo(new Customer(1, new Address("Queenstreet", "New York"))));
+        Assert.Equal(new Customer(1, new Address("Queenstreet", "New York")), result);
     }
 
-    [Test]
+    [Fact]
     public async Task NullableNestedComplexTypeIsNullWhenAllColumnsAreNull()
     {
         var result = await _db.QuerySingle<CustomerWithOptionalAddress>(
             $"SELECT 1 AS id, NULL::text AS street_name, NULL::text AS city"
         );
-        Assert.That(result, Is.EqualTo(new CustomerWithOptionalAddress(1, null)));
+        Assert.Equal(new CustomerWithOptionalAddress(1, null), result);
 
         result = await _db.QuerySingle<CustomerWithOptionalAddress>(
             $"SELECT 1 AS id, 'Street' AS street_name, 'City' AS city"
         );
-        Assert.That(result, Is.EqualTo(new CustomerWithOptionalAddress(1, new Address("Street", "City"))));
+        Assert.Equal(new CustomerWithOptionalAddress(1, new Address("Street", "City")), result);
     }
 
-    [Test]
+    [Fact]
     public async Task TupleWithNullableComplexMemberAllNullIsNull()
     {
         var results = await _db.Query<(int Id, Address? Address)>(
                 $"SELECT 1, 'S' AS street_name, 'C' AS city UNION ALL SELECT 2, NULL, NULL"
             )
             .ToArrayAsync();
-        Assert.That(results, Is.EqualTo(new (int, Address?)[] { (1, new Address("S", "C")), (2, null) }));
+        Assert.Equal(new (int, Address?)[] { (1, new Address("S", "C")), (2, null) }, results);
     }
 
     // ---- nullable value types ----
 
-    [Test]
+    [Fact]
     public async Task NullableValueTypeColumns()
     {
         var values = await _db.Query<int?>($"SELECT 1 UNION ALL SELECT NULL ORDER BY 1").ToArrayAsync();
-        Assert.That(values, Is.EqualTo(new int?[] { 1, null }));
+        Assert.Equal(new int?[] { 1, null }, values);
 
         var dates = await _db.Query<DateTime?>($"SELECT NULL::timestamptz").ToArrayAsync();
-        Assert.That(dates, Is.EqualTo(new DateTime?[] { null }));
+        Assert.Equal(new DateTime?[] { null }, dates);
 
         var guid = await _db.QuerySingle<Guid?>($"SELECT NULL::uuid");
-        Assert.That(guid, Is.Null);
+        Assert.Null(guid);
     }
 
-    [Test]
+    [Fact]
     public async Task NullableValueTypeMembersRoundTrip()
     {
         var born = new DateTime(2000, 1, 2, 3, 4, 5, DateTimeKind.Utc);
@@ -161,107 +161,90 @@ public partial class MappingGapTests
         await people.Insert(new Person(2, "Without", null, null));
 
         var read = await people.ToArrayAsync();
-        Assert.That(
-            read.OrderBy(x => x.Id),
-            Is.EqualTo(new[] { new Person(1, "With", 30, born), new Person(2, "Without", null, null) })
-        );
+        Assert.Equal(new[] { new Person(1, "With", 30, born), new Person(2, "Without", null, null) }, read.OrderBy(x => x.Id));
     }
 
-    [Test]
+    [Fact]
     public async Task NullableValueTypesInTuple()
     {
         var result = await _db.QuerySingle<(int?, string?, DateTime?)>($"SELECT NULL::int, NULL::text, NULL::timestamptz");
-        Assert.That(result, Is.EqualTo(((int?)null, (string?)null, (DateTime?)null)));
+        Assert.Equal(((int?)null, (string?)null, (DateTime?)null), result);
     }
 
-    [Test]
+    [Fact]
     public async Task NullableValueTypeParameters()
     {
         int? age = null;
         int? other = 5;
         var result = await _db.QuerySingle<(bool, int?)>($"SELECT {age}::int IS NULL, {other}::int");
-        Assert.That(result, Is.EqualTo((true, (int?)5)));
+        Assert.Equal((true, (int?)5), result);
     }
 
     // ---- enums ----
 
-    [Test]
+    [Fact]
     public async Task EnumAsStringRoundTrip()
     {
         await _stringDb.NonQuery($"INSERT INTO gap_enums (id, as_string) VALUES ({1}, {StringLevel.High})");
 
-        Assert.That(await _stringDb.QuerySingle<string>($"SELECT as_string FROM gap_enums"), Is.EqualTo("High"));
-        Assert.That(await _stringDb.QuerySingle<StringLevel>($"SELECT as_string FROM gap_enums"), Is.EqualTo(StringLevel.High));
+        Assert.Equal("High", await _stringDb.QuerySingle<string>($"SELECT as_string FROM gap_enums"));
+        Assert.Equal(StringLevel.High, await _stringDb.QuerySingle<StringLevel>($"SELECT as_string FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task EnumAsIntegerRoundTrip()
     {
         await _integerDb.NonQuery($"INSERT INTO gap_enums (id, as_integer) VALUES ({1}, {IntegerLevel.High})");
 
-        Assert.That(await _integerDb.QuerySingle<int>($"SELECT as_integer FROM gap_enums"), Is.EqualTo((int)IntegerLevel.High));
-        Assert.That(await _integerDb.QuerySingle<IntegerLevel>($"SELECT as_integer FROM gap_enums"), Is.EqualTo(IntegerLevel.High));
+        Assert.Equal((int)IntegerLevel.High, await _integerDb.QuerySingle<int>($"SELECT as_integer FROM gap_enums"));
+        Assert.Equal(IntegerLevel.High, await _integerDb.QuerySingle<IntegerLevel>($"SELECT as_integer FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task EnumValuesOfAllMembersRoundTrip()
     {
         foreach (var level in Enum.GetValues<StringLevel>())
         {
-            Assert.That(await _stringDb.QuerySingle<StringLevel>($"SELECT {level}::text"), Is.EqualTo(level));
+            Assert.Equal(level, await _stringDb.QuerySingle<StringLevel>($"SELECT {level}::text"));
         }
 
         foreach (var level in Enum.GetValues<IntegerLevel>())
         {
-            Assert.That(await _integerDb.QuerySingle<IntegerLevel>($"SELECT {level}::int"), Is.EqualTo(level));
+            Assert.Equal(level, await _integerDb.QuerySingle<IntegerLevel>($"SELECT {level}::int"));
         }
     }
 
-    [Test]
+    [Fact]
     public async Task EnumInRecordRoundTrip()
     {
         await _stringDb.NonQuery($"INSERT INTO gap_enums (id, as_string) VALUES ({1}, {StringLevel.Low})");
         await _integerDb.NonQuery($"UPDATE gap_enums SET as_integer = {IntegerLevel.Medium}");
 
-        Assert.That(
-            await _stringDb.QuerySingle<StringRow>($"SELECT id, as_string AS level FROM gap_enums"),
-            Is.EqualTo(new StringRow(1, StringLevel.Low))
-        );
-        Assert.That(
-            await _integerDb.QuerySingle<IntegerRow>($"SELECT id, as_integer AS level FROM gap_enums"),
-            Is.EqualTo(new IntegerRow(1, IntegerLevel.Medium))
-        );
+        Assert.Equal(new StringRow(1, StringLevel.Low), await _stringDb.QuerySingle<StringRow>($"SELECT id, as_string AS level FROM gap_enums"));
+        Assert.Equal(new IntegerRow(1, IntegerLevel.Medium), await _integerDb.QuerySingle<IntegerRow>($"SELECT id, as_integer AS level FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task NullableEnumAsStringWritesNull()
     {
         StringLevel? level = null;
         await _stringDb.NonQuery($"INSERT INTO gap_enums (id, nullable_string) VALUES ({1}, {level})");
 
-        Assert.That(
-            await _stringDb.QuerySingle<bool>($"SELECT nullable_string IS NULL FROM gap_enums"),
-            Is.True,
-            "a null enum must be written as SQL NULL"
-        );
-        Assert.That(await _stringDb.QuerySingle<StringLevel?>($"SELECT nullable_string FROM gap_enums"), Is.Null);
+        Assert.True(await _stringDb.QuerySingle<bool>($"SELECT nullable_string IS NULL FROM gap_enums"), "a null enum must be written as SQL NULL");
+        Assert.Null(await _stringDb.QuerySingle<StringLevel?>($"SELECT nullable_string FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task NullableEnumAsIntegerWritesNull()
     {
         IntegerLevel? level = null;
         await _integerDb.NonQuery($"INSERT INTO gap_enums (id, nullable_integer) VALUES ({1}, {level})");
 
-        Assert.That(
-            await _integerDb.QuerySingle<bool>($"SELECT nullable_integer IS NULL FROM gap_enums"),
-            Is.True,
-            "a null enum must be written as SQL NULL"
-        );
-        Assert.That(await _integerDb.QuerySingle<IntegerLevel?>($"SELECT nullable_integer FROM gap_enums"), Is.Null);
+        Assert.True(await _integerDb.QuerySingle<bool>($"SELECT nullable_integer IS NULL FROM gap_enums"), "a null enum must be written as SQL NULL");
+        Assert.Null(await _integerDb.QuerySingle<IntegerLevel?>($"SELECT nullable_integer FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task NullableEnumWithValueRoundTrip()
     {
         StringLevel? stringLevel = StringLevel.Medium;
@@ -269,49 +252,49 @@ public partial class MappingGapTests
         await _stringDb.NonQuery($"INSERT INTO gap_enums (id, nullable_string) VALUES ({1}, {stringLevel})");
         await _integerDb.NonQuery($"UPDATE gap_enums SET nullable_integer = {integerLevel}");
 
-        Assert.That(await _stringDb.QuerySingle<StringLevel?>($"SELECT nullable_string FROM gap_enums"), Is.EqualTo(StringLevel.Medium));
-        Assert.That(await _integerDb.QuerySingle<IntegerLevel?>($"SELECT nullable_integer FROM gap_enums"), Is.EqualTo(IntegerLevel.High));
+        Assert.Equal(StringLevel.Medium, await _stringDb.QuerySingle<StringLevel?>($"SELECT nullable_string FROM gap_enums"));
+        Assert.Equal(IntegerLevel.High, await _integerDb.QuerySingle<IntegerLevel?>($"SELECT nullable_integer FROM gap_enums"));
     }
 
-    [Test]
+    [Fact]
     public async Task NullableEnumMembersInRecordReadAsNullAndValue()
     {
         var withNull = await _stringDb.QuerySingle<NullableStringRow>($"SELECT 1 AS id, NULL::text AS level");
-        Assert.That(withNull, Is.EqualTo(new NullableStringRow(1, null)));
+        Assert.Equal(new NullableStringRow(1, null), withNull);
         var withValue = await _stringDb.QuerySingle<NullableStringRow>($"SELECT 1 AS id, 'High' AS level");
-        Assert.That(withValue, Is.EqualTo(new NullableStringRow(1, StringLevel.High)));
+        Assert.Equal(new NullableStringRow(1, StringLevel.High), withValue);
 
         var intNull = await _integerDb.QuerySingle<NullableIntegerRow>($"SELECT 1 AS id, NULL::int AS level");
-        Assert.That(intNull, Is.EqualTo(new NullableIntegerRow(1, null)));
+        Assert.Equal(new NullableIntegerRow(1, null), intNull);
         var intValue = await _integerDb.QuerySingle<NullableIntegerRow>($"SELECT 1 AS id, 20 AS level");
-        Assert.That(intValue, Is.EqualTo(new NullableIntegerRow(1, IntegerLevel.Medium)));
+        Assert.Equal(new NullableIntegerRow(1, IntegerLevel.Medium), intValue);
     }
 
     // ---- async enumerable group by (in memory) ----
 
-    [Test]
+    [Fact]
     public async Task GroupByTwoTuplePreservesFirstSeenOrder()
     {
         var groups = await Source(("b", 1), ("a", 2), ("b", 3), ("a", 4), ("c", 5))
             .GroupBy((key, _) => key, (_, value) => value, (key, values) => (key, values.ToArray()))
             .ToListAsync();
 
-        Assert.That(groups.Select(x => x.key), Is.EqualTo(new[] { "b", "a", "c" }));
-        Assert.That(groups[0].Item2, Is.EqualTo(new[] { 1, 3 }));
-        Assert.That(groups[1].Item2, Is.EqualTo(new[] { 2, 4 }));
-        Assert.That(groups[2].Item2, Is.EqualTo(new[] { 5 }));
+        Assert.Equal(new[] { "b", "a", "c" }, groups.Select(x => x.key));
+        Assert.Equal(new[] { 1, 3 }, groups[0].Item2);
+        Assert.Equal(new[] { 2, 4 }, groups[1].Item2);
+        Assert.Equal(new[] { 5 }, groups[2].Item2);
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByTwoTupleOfEmptySourceIsEmpty()
     {
         var groups = await Source<(string, int)>()
             .GroupBy((key, _) => key, (_, value) => value, (key, values) => (key, values.ToArray()))
             .ToListAsync();
-        Assert.That(groups, Is.Empty);
+        Assert.Empty(groups);
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByThreeTuple()
     {
         var groups = await Source((1, "a", 10), (2, "b", 20), (1, "c", 30))
@@ -322,23 +305,23 @@ public partial class MappingGapTests
             )
             .ToListAsync();
 
-        Assert.That(groups.Select(x => x.key), Is.EqualTo(new[] { 1, 2 }));
-        Assert.That(groups[0].Item2, Is.EqualTo(new[] { "a10", "c30" }));
-        Assert.That(groups[1].Item2, Is.EqualTo(new[] { "b20" }));
+        Assert.Equal(new[] { 1, 2 }, groups.Select(x => x.key));
+        Assert.Equal(new[] { "a10", "c30" }, groups[0].Item2);
+        Assert.Equal(new[] { "b20" }, groups[1].Item2);
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByThreeTupleWithoutElementSelectorReturnsTuples()
     {
         var groups = await Source((1, "a", 10), (1, "b", 20), (2, "c", 30))
             .GroupBy((k, _, _) => k, (key, items) => (key, items.ToArray()))
             .ToListAsync();
 
-        Assert.That(groups, Has.Count.EqualTo(2));
-        Assert.That(groups[0].Item2, Is.EqualTo(new[] { (1, "a", 10), (1, "b", 20) }));
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(new[] { (1, "a", 10), (1, "b", 20) }, groups[0].Item2);
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByThreeTupleWithCustomComparer()
     {
         var groups = await Source(("A", 1, 1), ("a", 2, 2), ("B", 3, 3))
@@ -350,29 +333,26 @@ public partial class MappingGapTests
             )
             .ToListAsync();
 
-        Assert.That(groups, Has.Count.EqualTo(2));
-        Assert.That(groups[0].Item2, Is.EqualTo(new[] { 1, 2 }));
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(new[] { 1, 2 }, groups[0].Item2);
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByRespectsCancellation()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThatAsync(
-            async () =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             {
                 await foreach (
                     var _ in CancellableSource((1, "a", 1))
                         .GroupBy((k, _, _) => k, (_, s, _) => s, (key, values) => key, cancellationToken: cts.Token)
                 ) { }
-            },
-            Throws.InstanceOf<OperationCanceledException>()
-        );
+            });
     }
 
-    [Test]
+    [Fact]
     public async Task GroupByQueryResult()
     {
         var groups = await _db.Query<(int, string)>(
@@ -382,8 +362,8 @@ public partial class MappingGapTests
             .GroupBy((k, _) => k, (_, v) => v, (k, vs) => (k, vs.ToArray()))
             .ToListAsync();
 
-        Assert.That(groups.Select(x => x.k), Is.EqualTo(new[] { 1, 0 }));
-        Assert.That(groups[0].Item2, Is.EqualTo(new[] { "v1", "v3", "v5" }));
+        Assert.Equal(new[] { 1, 0 }, groups.Select(x => x.k));
+        Assert.Equal(new[] { "v1", "v3", "v5" }, groups[0].Item2);
     }
 
     private static async IAsyncEnumerable<T> CancellableSource<T>(
