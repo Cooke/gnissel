@@ -124,6 +124,25 @@ public partial class EnumTests : IDisposable
     }
 
     [Fact]
+    public async Task ContainsOfEnums()
+    {
+        var bob = new User(1, "Bob", 30, Role.User);
+        var sara = new User(2, "Sara", 20, Role.Admin);
+        await db.Users.Insert(bob, sara);
+
+        var roles = new[] { Role.Admin };
+        var query = db.Users.Where(x => roles.Contains(x.Role));
+
+        Assert.Equal([sara], await query.ToArrayAsync());
+        // mapped through the enum writer: one text[] parameter, nothing inlined
+        Assert.Equal(new[] { "Admin" }, Assert.IsType<string[]>(query.RenderedSql.Parameters.Single().Value));
+        Assert.DoesNotContain("Admin", query.RenderedSql.CommandText);
+
+        var both = new List<Role> { Role.Admin, Role.User };
+        Assert.Equal(2, (await db.Users.Where(x => both.Contains(x.Role)).ToArrayAsync()).Length);
+    }
+
+    [Fact]
     public async Task UpdateEnumFromCapturedVariable()
     {
         var bob = new User(1, "Bob", 25, Role.Admin);

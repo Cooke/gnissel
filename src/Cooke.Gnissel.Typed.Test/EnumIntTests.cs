@@ -112,16 +112,53 @@ public partial class EnumIntTests : IDisposable
     }
 
     [Fact]
-    public async Task ContainsOfEnumsIsNotSupported()
+    public async Task ContainsOfEnumArray()
     {
         await Seed();
 
         var roles = new[] { Role.Guest, Role.Admin };
         var query = db.Users.Where(x => roles.Contains(x.Role));
 
-        // Documented limitation: only collections of primitive values / strings / Guid are supported
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await Ids(query));
+        Assert.Equal(new[] { 1, 3 }, await Ids(query));
+        // mapped through the enum writer: one integer[] parameter, nothing inlined
+        Assert.Equal(new[] { 0, 5 }, Assert.IsType<int[]>(query.RenderedSql.Parameters.Single().Value));
+        Assert.Contains("= ANY($1)", query.RenderedSql.CommandText);
     }
+
+    [Fact]
+    public async Task ContainsOfEnumList()
+    {
+        await Seed();
+
+        var roles = new List<Role> { Role.User };
+
+        Assert.Equal(new[] { 2 }, await Ids(db.Users.Where(x => roles.Contains(x.Role))));
+        Assert.Equal(new[] { 1, 3 }, await Ids(db.Users.Where(x => !roles.Contains(x.Role))));
+    }
+
+    [Fact]
+    public async Task ContainsOfEmptyEnumCollection()
+    {
+        await Seed();
+
+        var roles = Array.Empty<Role>();
+
+        Assert.Empty(await Ids(db.Users.Where(x => roles.Contains(x.Role))));
+    }
+
+    [Fact]
+    public async Task ContainsOfEnumsCombinedWithOr()
+    {
+        await Seed();
+
+        var roles = new[] { Role.Admin };
+
+        Assert.Equal(
+            new[] { 1, 3 },
+            await Ids(db.Users.Where(x => x.Id != 2).Where(x => roles.Contains(x.Role) || x.Name == "Guest"))
+        );
+    }
+
     [Fact]
     public async Task InsertStoresIntegerValues()
     {

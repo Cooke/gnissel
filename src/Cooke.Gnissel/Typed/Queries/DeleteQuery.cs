@@ -33,6 +33,10 @@ public class DeleteQuery<T>(Table<T> table, DbOptions options, Expression? condi
 
     public Expression? Condition { get; } = condition;
 
+    /// <summary>Adds a condition that is combined with the existing condition using AND.</summary>
+    public DeleteQuery<T> Where(Expression<Func<T, bool>> predicate) =>
+        new(table, options, TypedPredicate.And(Condition, TypedPredicate.Bind(table, predicate)));
+
     public ValueTaskAwaiter<int> GetAwaiter() => ExecuteAsync().GetAwaiter();
 
     public ValueTask<int> ExecuteAsync(CancellationToken cancellationToken = default) =>

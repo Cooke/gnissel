@@ -367,6 +367,44 @@ public partial class UpdateDeleteTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteWhereWhereAndsBothConditions()
+    {
+        await Seed();
+
+        var deleted = await db.People.Delete().Where(x => x.TenantId == 1).Where(x => x.Age > 25);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal(new[] { 1, 3, 4 }, (await All()).Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task DeleteWhereWhereWithOrInSecondDoesNotLeakOtherTenants()
+    {
+        await Seed();
+
+        var tenant = 1;
+        var query = db.People.Delete().Where(x => x.TenantId == tenant).Where(x => x.Id == 1 || x.Id == 3);
+
+        Assert.Equal(
+            "DELETE FROM \"update_delete_people\" WHERE ((\"tenant_id\" = $1) AND ((\"id\" = $2) OR (\"id\" = $3)))",
+            query.RenderedSql.CommandText
+        );
+        Assert.Equal(1, await query);
+        Assert.Equal(new[] { 2, 3, 4 }, (await All()).Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task DeleteWithoutWhereThenWhereRestrictsRows()
+    {
+        await Seed();
+
+        var deleted = await db.People.Delete().WithoutWhere().Where(x => x.Id == 4);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal(new[] { 1, 2, 3 }, (await All()).Select(x => x.Id));
+    }
+
+    [Fact]
     public async Task DeleteWithNullCheck()
     {
         await Seed();

@@ -15,6 +15,11 @@
 - `Sql` values compose: interpolating a `Sql` (or `Sql.Id(...)`) into another SQL string keeps its parameters.
 - Typed queries: `!`, `??`, `/`, `%`, `HasValue`/`Value`, string `StartsWith`/`EndsWith`/`Contains`,
   `collection.Contains(column)`, nested member columns, enum comparison with captured variables.
+- Typed queries: `collection.Contains(enumColumn)` for all enum mapping techniques.
+- Typed queries on joins (2-4 tables): `Select`, `OrderBy`/`OrderByDesc`/`ThenBy`, `GroupBy` with aggregates,
+  and `Where`/`First`/`FirstOrDefault` with a predicate over the first 1..N tables. Ordered queries support
+  `Select`, `First()` and `FirstOrDefault()`.
+- `Delete().Where(a).Where(b)` combines the conditions with AND.
 - `Query<T>` instance methods `ToArrayAsync`, `ToListAsync`, `ToHashSetAsync`, `ToDictionaryAsync`.
 - XML documentation and an agent usage guide (`AGENTS.md`) are shipped in the package.
 - Migrations take an advisory lock and can be started concurrently from several application instances.
@@ -29,6 +34,10 @@
 - `PrefixNestedColumns` on `SnakeCaseDbNameProvider` / `DefaultDbNameProvider`: map `User.Address.Street` to
   `address_street` instead of `street`.
 
+### Removed
+
+- `TypedQuery<T1,T2,T3,T4>.OrderByDesc(Func<T1,TProp>)` (a copy-paste mistake; use the four parameter overload).
+
 ### Changed (source generator)
 
 - The generator pipeline no longer carries Roslyn symbols. Discovered types are turned into value-equal models
@@ -38,6 +47,9 @@
   the namespace).
 
 ### Fixed (security and correctness)
+
+- A nullable enum or struct property whose type is nested in another type made the generated writer fail to
+  compile.
 
 - Typed queries rendered binary expressions without parentheses, so `(a || b) && c` and chained `Where` calls
   containing `||` produced wrong results (possible cross-tenant data exposure).

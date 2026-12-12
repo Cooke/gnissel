@@ -281,10 +281,10 @@ public partial class NpgsqlDbAdapter
         if (call.Method.Name == "Contains" && TryGetContainsOperands(call, out var values, out var item))
         {
             var elementType = Nullable.GetUnderlyingType(item.Type) ?? item.Type;
-            if (!IsDirectParameterType(elementType))
+            if (!IsDirectParameterType(elementType) && !elementType.IsEnum)
             {
                 throw new NotSupportedException(
-                    $"Contains is only supported for collections of primitive values, strings, Guid and date/time types, not {item.Type}. Use a raw SQL query instead."
+                    $"Contains is only supported for collections of primitive values, strings, Guid and enums, not {item.Type}. Use a raw SQL query instead."
                 );
             }
 
@@ -300,21 +300,99 @@ public partial class NpgsqlDbAdapter
                 elements.Add(element);
             }
 
-            var array = Array.CreateInstance(item.Type, elements.Count);
-            for (var i = 0; i < elements.Count; i++)
-            {
-                array.SetValue(elements[i], i);
-            }
+            var parameter = elementType.IsEnum
+                ? CreateEnumArrayParameter(elementType, elements, options.DbOptions)
+                : new NpgsqlParameter { Value = CreateArray(item.Type, elements) };
 
             sql.AppendLiteral("(");
             RenderExpression(item, sql, options);
             sql.AppendLiteral(" = ANY(");
-            sql.AppendDbParameter(new NpgsqlParameter { Value = array });
+            sql.AppendDbParameter(parameter);
             sql.AppendLiteral("))");
             return;
         }
 
         throw NotSupported(call);
+    }
+
+    private static Array CreateArray(Type elementType, IReadOnlyList<object?> elements)
+    {
+        var array = Array.CreateInstance(elementType, elements.Count);
+        for (var i = 0; i < elements.Count; i++)
+        {
+            array.SetValue(elements[i], i);
+        }
+
+        return array;
+    }
+
+    /// <summary>
+    /// Converts each enum value with the enum's object writer, so that the array is stored the same way as a single
+    /// enum parameter (AsString: text[], AsInteger: integer[], AsIs: the enum itself, e.g. a mapped PostgreSQL enum).
+    /// </summary>
+    private static NpgsqlParameter CreateEnumArrayParameter(
+        Type enumType,
+        IReadOnlyList<object?> elements,
+        DbOptions dbOptions
+    )
+    {
+        var writer = dbOptions.GetWriter(enumType);
+        var capture = new SingleValueCapture();
+        var values = new List<object?>(elements.Count);
+        foreach (var element in elements)
+        {
+            capture.Reset();
+            writer.Write(element, capture);
+            values.Add(capture.Value);
+        }
+
+        // An empty collection still needs the database type of the elements
+        if (elements.Count == 0)
+        {
+            capture.Reset();
+            writer.Write(Enum.ToObject(enumType, 0), capture);
+        }
+
+        var valueType = capture.Type!;
+        var nonNullableValueType = Nullable.GetUnderlyingType(valueType) ?? valueType;
+        var arrayElementType = values.Contains(null) && nonNullableValueType.IsValueType
+            ? typeof(Nullable<>).MakeGenericType(nonNullableValueType)
+            : nonNullableValueType;
+
+        var parameter = new NpgsqlParameter { Value = CreateArray(arrayElementType, values) };
+        if (capture.DbType is { } dbType)
+        {
+            parameter.DataTypeName = dbType + "[]";
+        }
+
+        return parameter;
+    }
+
+    private sealed class SingleValueCapture : IParameterWriter
+    {
+        private int _count;
+
+        public Type? Type { get; private set; }
+
+        public object? Value { get; private set; }
+
+        public string? DbType { get; private set; }
+
+        public void Reset() => _count = 0;
+
+        public void Write<T>(T value, string? dbType = null)
+        {
+            if (++_count > 1)
+            {
+                throw new NotSupportedException(
+                    $"Contains is only supported for values that are mapped to a single column, but {typeof(T)} is written as several."
+                );
+            }
+
+            Type = typeof(T);
+            Value = value;
+            DbType = dbType;
+        }
     }
 
     private static bool TryGetContainsOperands(
@@ -331,8 +409,17 @@ public partial class NpgsqlDbAdapter
         {
             (values, item) = (instance, call.Arguments[0]);
         }
-        // Static extension: Enumerable.Contains(values, x.Id) / MemoryExtensions.Contains(span, x.Id)
-        else if (call is { Object: null, Arguments.Count: 2 })
+        // Static extension: Enumerable.Contains(values, x.Id) / MemoryExtensions.Contains(span, x.Id).
+        // For element types that are not IEquatable<T> (e.g. enums) C# binds array.Contains(x) to
+        // MemoryExtensions.Contains(span, x, comparer: null); only the default comparer can be translated.
+        else if (
+            call is { Object: null, Arguments.Count: 2 }
+            || (
+                call is { Object: null, Arguments.Count: 3 }
+                && !ContainsTable(call.Arguments[2])
+                && Evaluate(call.Arguments[2]) is null
+            )
+        )
         {
             (values, item) = (call.Arguments[0], call.Arguments[1]);
 

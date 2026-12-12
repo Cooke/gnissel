@@ -482,6 +482,282 @@ public partial class QueryShapeTests : IDisposable
         Assert.Equal(2, row.Item1.Id);
     }
 
+    // ---- two table query API (order by, group by, select) ----
+
+    [Fact]
+    public async Task TwoTableOrderByThenBy()
+    {
+        await SeedPets();
+
+        var query = db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .OrderBy((p, pet) => p.Team)
+            .ThenByDesc((p, pet) => pet.Name);
+        var rows = await query.ToArrayAsync();
+
+        Assert.Equal(new[] { "Fido", "Tom", "Rex" }, rows.Select(x => x.Item2.Name));
+        Assert.EndsWith(
+            "ORDER BY \"shape_people\".\"team\", \"shape_pets\".\"name\" DESC",
+            query.RenderedSql.CommandText
+        );
+
+        var ascending = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .OrderByDesc((p, pet) => p.Team)
+            .ThenBy((p, pet) => pet.Name)
+            .ToArrayAsync();
+        Assert.Equal(new[] { "Rex", "Tom", "Fido" }, ascending.Select(x => x.Item2.Name));
+    }
+
+    [Fact]
+    public async Task TwoTableOrderByLimitAndFirst()
+    {
+        await SeedPets();
+
+        var limited = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .OrderBy((p, pet) => pet.Name)
+            .Limit(2)
+            .ToArrayAsync();
+        Assert.Equal(new[] { "Fido", "Rex" }, limited.Select(x => x.Item2.Name));
+
+        var first = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .OrderByDesc((p, pet) => pet.Name)
+            .First();
+        Assert.Equal("Tom", first.Item2.Name);
+
+        var none = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Where((p, pet) => pet.Name == "nobody")
+            .OrderBy((p, pet) => pet.Name)
+            .FirstOrDefault();
+        Assert.Equal(default, none);
+    }
+
+    [Fact]
+    public async Task TwoTableSelect()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Where((p, pet) => p.Team == "red")
+            .Select((p, pet) => new { PersonId = p.Id, PetName = pet.Name })
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { (1, "Rex"), (1, "Tom") },
+            rows.Select(x => (x.PersonId, x.PetName)).Order()
+        );
+
+        var names = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Select((p, pet) => pet.Name)
+            .ToArrayAsync();
+        Assert.Equal(new[] { "Fido", "Rex", "Tom" }, names.Order());
+    }
+
+    [Fact]
+    public async Task TwoTableSelectUsesParametersForValues()
+    {
+        await SeedPets();
+
+        var query = db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Select((p, pet) => new { pet.Id, Older = p.Age + 1000 });
+        var rows = await query.ToArrayAsync();
+
+        Assert.Equal(new[] { 1020, 1030, 1030 }, rows.Select(x => x.Older).Order());
+        Assert.DoesNotContain("1000", query.RenderedSql.CommandText);
+        Assert.Equal(1000, query.RenderedSql.Parameters.Single().Value);
+    }
+
+    [Fact]
+    public async Task TwoTableOrderBySelect()
+    {
+        await SeedPets();
+
+        var names = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .OrderByDesc((p, pet) => pet.Name)
+            .Select((p, pet) => pet.Name)
+            .ToArrayAsync();
+
+        Assert.Equal(new[] { "Tom", "Rex", "Fido" }, names);
+    }
+
+    [Fact]
+    public async Task TwoTableGroupByAggregates()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .GroupBy((p, pet) => p.Team)
+            .Select(
+                (p, pet) =>
+                    new
+                    {
+                        p.Team,
+                        Pets = Db.Count(pet.Id),
+                        MaxPetId = Db.Max(pet.Id),
+                    }
+            )
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { ("blue", 1, 3), ("red", 2, 2) },
+            rows.Select(x => (x.Team, x.Pets, x.MaxPetId)).OrderBy(x => x.Team)
+        );
+    }
+
+    [Fact]
+    public async Task TwoTableGroupByMultipleKeys()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .GroupBy((p, pet) => p.Team)
+            .ThenBy((p, pet) => p.Id)
+            .Select((p, pet) => new { p.Team, p.Id, Pets = Db.Count() })
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { ("blue", 2, 1), ("red", 1, 2) },
+            rows.Select(x => (x.Team, x.Id, x.Pets)).OrderBy(x => x.Team)
+        );
+    }
+
+    // ---- three and four table query API ----
+
+    [Fact]
+    public async Task ThreeTableSelect()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId)
+            .Select((p, pet, toy) => new { p.Team, Toy = toy.Name })
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { ("blue", "Rope"), ("red", "Ball"), ("red", "Bone") },
+            rows.Select(x => (x.Team, x.Toy)).Order()
+        );
+    }
+
+    [Fact]
+    public async Task ThreeTableFirstWithPredicates()
+    {
+        await SeedPets();
+
+        var query = db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId);
+
+        Assert.Equal("Rope", (await query.First((p, pet, toy) => toy.Name == "Rope")).Item3.Name);
+        Assert.Equal("Fido", (await query.First(p => p.Team == "blue")).Item2.Name);
+        Assert.Equal("Bone", (await query.First((p, pet) => pet.Name == "Tom")).Item3.Name);
+        Assert.Equal(
+            default,
+            await query.FirstOrDefault((p, pet, toy) => toy.Name == "nothing")
+        );
+    }
+
+    [Fact]
+    public async Task FourTableSelect()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId)
+            .Join(db.Boxes, (p, pet, toy, box) => toy.Id == box.ToyId)
+            .Select((p, pet, toy, box) => new { Pet = pet.Name, box.Label })
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { ("Fido", "Blue box"), ("Rex", "Red box") },
+            rows.Select(x => (x.Pet, x.Label)).Order()
+        );
+    }
+
+    [Fact]
+    public async Task FourTableFirstAndWhereWithPredicates()
+    {
+        await SeedPets();
+
+        var query = db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId)
+            .Join(db.Boxes, (p, pet, toy, box) => toy.Id == box.ToyId);
+
+        Assert.Equal(
+            "Red box",
+            (await query.First((p, pet, toy, box) => box.Label == "Red box")).Item4.Label
+        );
+        Assert.Equal("Blue box", (await query.First((p, pet, toy) => toy.Name == "Rope")).Item4.Label);
+        Assert.Equal(
+            "Rex",
+            Assert.Single(await query.Where((p, pet, toy) => toy.Name == "Ball").ToArrayAsync()).Item2.Name
+        );
+        Assert.Equal(
+            default,
+            await query.FirstOrDefault((p, pet, toy) => toy.Name == "nothing")
+        );
+    }
+
+    [Fact]
+    public async Task FourTableGroupByOrderBySelect()
+    {
+        await SeedPets();
+
+        var rows = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId)
+            .Join(db.Boxes, (p, pet, toy, box) => toy.Id == box.ToyId)
+            .GroupBy((p, pet, toy, box) => p.Team)
+            .Select((p, pet, toy, box) => new { p.Team, Boxes = Db.Count(box.Id) })
+            .ToArrayAsync();
+
+        Assert.Equal(
+            new[] { ("blue", 1), ("red", 1) },
+            rows.Select(x => (x.Team, x.Boxes)).OrderBy(x => x.Team)
+        );
+
+        var labels = await db
+            .People.Join(db.Pets, (p, pet) => p.Id == pet.PersonId)
+            .Join(db.Toys, (p, pet, toy) => pet.Id == toy.PetId)
+            .Join(db.Boxes, (p, pet, toy, box) => toy.Id == box.ToyId)
+            .OrderBy((p, pet, toy, box) => box.Label)
+            .ThenByDesc((p, pet, toy, box) => p.Id)
+            .Select((p, pet, toy, box) => box.Label)
+            .ToArrayAsync();
+        Assert.Equal(new[] { "Blue box", "Red box" }, labels);
+    }
+
+    [Fact]
+    public async Task OneTableOrderBySelectAndFirst()
+    {
+        await SeedPeople();
+
+        var teams = await db
+            .People.OrderByDesc(x => x.Age)
+            .ThenBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToArrayAsync();
+        Assert.Equal(new[] { 4, 1, 5, 2, 3 }, teams);
+
+        Assert.Equal(4, (await db.People.OrderByDesc(x => x.Age).First()).Id);
+        Assert.Equal(
+            2,
+            (await db.People.Where(x => x.Age == 20).OrderBy(x => x.Id).FirstOrDefault())?.Id
+        );
+    }
+
     [Fact]
     public async Task SelfJoinAliasing()
     {

@@ -322,6 +322,13 @@ internal static class ModelBuilder
 
     private static string GetTypeIdentifierName(ITypeSymbol type)
     {
+        // Must match the name of the nullable mapper generated for the underlying type, also when that
+        // type is nested (the containing type is part of its name)
+        if (type is INamedTypeSymbol { Name: "Nullable", TypeArguments.Length: 1 } nullable)
+        {
+            return GetTypeIdentifierName(nullable.TypeArguments[0]) + "Nullable";
+        }
+
         var baseName = GetBaseName(type);
 
         if (type.ContainingType != null)

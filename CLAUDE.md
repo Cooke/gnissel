@@ -294,7 +294,7 @@ Located in `NpgsqlDbAdapter.Expressions.cs` (statement assembly in `NpgsqlDbAdap
 - `== null` / `!= null` → `IS NULL` / `IS NOT NULL`
 - Member access: Translates to column references
 - Constants and captured values: always parameters (never inlined into the SQL text)
-- Method calls: `Db.*()` aggregates, string `StartsWith`/`EndsWith`/`Contains` (LIKE with escaping), `collection.Contains(column)` (`= ANY`)
+- Method calls: `Db.*()` aggregates, string `StartsWith`/`EndsWith`/`Contains` (LIKE with escaping), `collection.Contains(column)` (`= ANY`, including enum collections via the enum writer)
 - Anonymous types: Projected in SELECT
 - Unsupported expressions throw `NotSupportedException` naming the expression
 

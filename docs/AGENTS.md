@@ -156,7 +156,8 @@ await db.Users.Set(x => x.Name, "Robert").Where(x => x.Id == 1);
 await db.Users.Delete().Where(x => x.Id == 1);       // .WithoutWhere() to affect all rows
 ```
 
-Typed queries cover simple filters, joins, ordering, grouping and aggregates. For anything else write SQL with
+Typed queries cover simple filters (including `ids.Contains(x.Id)` and enum collections), joins of up to four
+tables with `Select`/`OrderBy`/`GroupBy`, ordering, grouping and aggregates. For anything else write SQL with
 `db.Query<T>($"...")`; an unsupported expression throws `NotSupportedException` at execution time.
 
 ## Common mistakes

@@ -239,6 +239,35 @@ public partial class GeneratorTests
         Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Int32Array"));
     }
 
+    [Theory]
+    [InlineData("AsIs")]
+    [InlineData("AsString")]
+    [InlineData("AsInteger")]
+    public void NullableNestedEnumAndStructColumnsCompile(string technique)
+    {
+        var result = Run(
+            Prelude
+                + $$"""
+                public class Outer
+                {
+                    public enum Mood { Happy, Sad }
+                    public record struct Point(int X, int Y);
+                    public record Row(int Id, Mood Current, Mood? Previous, Point? Position);
+                }
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<Outer.Row> Rows { get; } = new(options);
+                }
+
+                [DbMappers(EnumMappingTechnique = MappingTechnique.{{technique}})]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+    }
+
     [Fact]
     public void GeneratesNothingWithoutMappersClass()
     {
