@@ -6,3 +6,4 @@ obj/
 *.received.*
 node_modules/
 .claude/worktrees/
+BenchmarkDotNet.Artifacts/
