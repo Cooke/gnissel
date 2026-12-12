@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
+
+The first release on NuGet since 0.14.0: it also contains the changes listed under 0.15.0 and 0.14.1,
+which were not published separately.
 
 ### Added
 
