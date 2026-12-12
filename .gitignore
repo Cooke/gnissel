@@ -4,4 +4,4 @@ obj/
 .user
 *.user
 *.received.*
-node_modules/
+node_modules/.claude/worktrees/

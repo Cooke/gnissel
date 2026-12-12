@@ -18,6 +18,23 @@
 - `Query<T>` instance methods `ToArrayAsync`, `ToListAsync`, `ToHashSetAsync`, `ToDictionaryAsync`.
 - XML documentation and an agent usage guide (`AGENTS.md`) are shipped in the package.
 - Migrations take an advisory lock and can be started concurrently from several application instances.
+- **Dependency injection:** `services.AddGnissel<TContext>(connectionString, mappers, sessionVariables?)` in
+  the Npgsql package. With a session variable callback the context is scoped and tenant bound;
+  `RootDbContext<TContext>` gives the context without a tenant.
+- **Compiler diagnostics** from the source generator instead of crashes or confusing errors: `GNISSEL001`
+  (mappers class not partial), `GNISSEL002` (recursive type, previously a compiler stack overflow),
+  `GNISSEL003` (two mapped types with the same name, previously a generator crash), `GNISSEL004` (abstract
+  row type), `GNISSEL005` (query on a type parameter, info) and `GNISSEL000` (generator failure).
+- **Analyzer `GNISSEL100`:** warns when a query or statement is created but never executed (missing `await`).
+- `PrefixNestedColumns` on `SnakeCaseDbNameProvider` / `DefaultDbNameProvider`: map `User.Address.Street` to
+  `address_street` instead of `street`.
+
+### Changed (source generator)
+
+- The generator produces all code for a mappers class in one cached step: an edit that does not change the
+  generated code no longer regenerates or reparses it.
+- Two `[DbMappers]` classes with the same name in different namespaces no longer collide (hint names include
+  the namespace).
 
 ### Fixed (security and correctness)
 

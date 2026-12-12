@@ -68,9 +68,13 @@ The solution contains three main production projects and their test counterparts
    - `NpgsqlDbAdapter.Formatting.cs`: SQL rendering with PostgreSQL parameter syntax (`$1`, `$2`, etc.) and session variables (`set_config`)
    - `NpgsqlDbAdapter.Migration.cs`: Migrations (advisory lock, one transaction per migration)
    - `RowLevelSecurity.cs`: Helpers that create tenant isolation policies
+   - `GnisselServiceCollectionExtensions.cs`: `AddGnissel<TContext>` (singleton, or scoped with session variables)
 
 3. **Cooke.Gnissel.SourceGeneration** - Roslyn incremental source generator
-   - `Generator.cs`: Main generator entry point
+   - `Generator.cs`: Main generator entry point. One pipeline step (`Generate`) turns the discovered symbols into a
+     `GenerationResult` (strings only, value equality) so unchanged output is cached; keep symbols out of that result
+   - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`
+     (new rules must be added to `AnalyzerReleases.Unshipped.md`)
    - Discovers types needing mapping via `[DbMappers]` attribute or automatic detection
    - Generates `ObjectReader<T>` and `ObjectWriter<T>` implementations at compile time
 
@@ -196,7 +200,7 @@ public class MyTests
 **Test Frameworks:**
 - Cooke.Gnissel.Test: **xunit v3**
 - Cooke.Gnissel.Typed.Test: **xunit v3**
-- Cooke.Gnissel.SourceGeneration.Test: **XUnit** (generator driver tests)
+- Cooke.Gnissel.SourceGeneration.Test: **xunit v3** (generator driver, diagnostics, caching and analyzer tests)
 - PostgreSQL image is pinned in the fixtures (`postgres:18-alpine`)
 
 ## Important Patterns
