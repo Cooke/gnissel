@@ -106,9 +106,9 @@ internal static class ModelBuilder
             IsNullableValueType = IsNullableValueType(type),
             NullableUnderlying = nullableUnderlying,
             IsBuildIn = isBuildIn,
-            AccessibilityText = AccessibilityToString(EffectiveAccessibility(type)),
-            IsPublic = EffectiveAccessibility(type) == Accessibility.Public,
-            IsPrivate = EffectiveAccessibility(type) == Accessibility.Private,
+            AccessibilityText = AccessibilityToString(MemberAccessibility(type)),
+            IsPublic = MemberAccessibility(type) == Accessibility.Public,
+            IsPrivate = Narrow(EffectiveAccessibility(type)) == Accessibility.Private,
             ContainingTypeKey = type.ContainingType is null ? null : GetKey(type.ContainingType),
             MappingTypeOrNull = mappingType,
         };
@@ -352,6 +352,54 @@ internal static class ModelBuilder
         type is IArrayTypeSymbol array
             ? EffectiveAccessibility(array.ElementType)
             : type.DeclaredAccessibility;
+
+    /// <summary>
+    /// The widest accessibility (public, internal or private) that a generated member exposing the type can
+    /// have: the narrowest of the type itself, the types it is nested in, its type arguments (tuples) and its
+    /// element type (arrays).
+    /// </summary>
+    private static Accessibility MemberAccessibility(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            return MemberAccessibility(array.ElementType);
+        }
+
+        if (type is ITypeParameterSymbol)
+        {
+            return Accessibility.Public;
+        }
+
+        var result = Narrow(type.DeclaredAccessibility);
+        if (type.ContainingType is { } containingType)
+        {
+            result = Narrowest(result, MemberAccessibility(containingType));
+        }
+
+        if (type is INamedTypeSymbol named)
+        {
+            foreach (var typeArgument in named.TypeArguments)
+            {
+                result = Narrowest(result, MemberAccessibility(typeArgument));
+            }
+        }
+
+        return result;
+    }
+
+    // Protected types are only reachable from the containing type, like private ones
+    private static Accessibility Narrow(Accessibility accessibility) =>
+        accessibility switch
+        {
+            Accessibility.Public or Accessibility.NotApplicable => Accessibility.Public,
+            Accessibility.Internal or Accessibility.ProtectedOrInternal => Accessibility.Internal,
+            _ => Accessibility.Private,
+        };
+
+    private static Accessibility Narrowest(Accessibility a, Accessibility b) =>
+        a == Accessibility.Private || b == Accessibility.Private ? Accessibility.Private
+        : a == Accessibility.Internal || b == Accessibility.Internal ? Accessibility.Internal
+        : Accessibility.Public;
 
     public static string AccessibilityToString(Accessibility accessibility) =>
         accessibility switch

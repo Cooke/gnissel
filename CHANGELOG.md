@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Row types that are not public (`internal`, nested in a non-public class, or used in a tuple or array) no
+  longer make the generated readers fail to compile with `CS0053`.
+
+### Added
+
+- `GNISSEL006` (warning): a queried type is private and no `[DbMappers]` class can access it. Previously this
+  was only noticed at run time ("No reader found").
+- Documented that `WithSessionVariables` replaces the variables already set on a context.
+
 ## 0.14.1
 
 ### Fixed

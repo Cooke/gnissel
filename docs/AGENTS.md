@@ -137,6 +137,9 @@ var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); /
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is defaulted
 ```
 
+`WithSessionVariables` replaces any variables already set on the context. Set several in one call:
+`db.WithSessionVariables(Session.TenantId.Set(tenantId), Session.ActorId.Set(actorId))`.
+
 In ASP.NET Core register the context with `AddGnissel` (namespace `Microsoft.Extensions.DependencyInjection`,
 package `Cooke.Gnissel.Npgsql`). With a session variable callback the injected context is scoped and tenant
 bound; the callback runs for every statement, so throw when there is no tenant:
@@ -186,6 +189,7 @@ There is no insert/update helper for objects: write the statement and pass the m
 | Error `GNISSEL004` | An abstract type is queried. Query a concrete type or use `[DbMap(Technique = MappingTechnique.Custom)]`. |
 | A complex object passed as one parameter fails | A parameter is one value. Pass the members separately, or map the type with `[DbMap(Technique = MappingTechnique.AsIs, DbTypeName = "jsonb")]`. |
 | `No reader/writer found for type X` | Add `[DbMap(typeof(X))]` to the `[DbMappers]` class; the class must be `partial`. |
+| Warning `GNISSEL006` | A queried type is `private`. Make it `internal`/`public`, or declare a `[DbMappers]` class inside the same class. |
 | `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
 | `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |
 | `TContext must implement IDbContext<TContext>` | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |

@@ -56,6 +56,10 @@ public class DbOptions
     /// every statement, in the same round trip. Use for row level security, typically one options/context
     /// instance per request: <c>options.WithSessionVariables(("app.tenant_id", tenantId))</c>.
     /// </summary>
+    /// <remarks>
+    /// The given variables replace any session variables already configured; they are not added to them.
+    /// Pass all variables in one call.
+    /// </remarks>
     public DbOptions WithSessionVariables(params SessionVariable[] variables)
     {
         ArgumentNullException.ThrowIfNull(variables);
@@ -71,6 +75,7 @@ public class DbOptions
     /// no tenant is available if statements must never run without one; returning an empty list executes the
     /// statement without setting any variables.
     /// </summary>
+    /// <remarks>The provider replaces any session variables already configured.</remarks>
     public DbOptions WithSessionVariables(Func<IReadOnlyList<SessionVariable>> provider)
     {
         ArgumentNullException.ThrowIfNull(provider);

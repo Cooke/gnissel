@@ -11,4 +11,5 @@ GNISSEL002 | Gnissel | Error | Recursive types cannot be mapped
 GNISSEL003 | Gnissel | Error | Mapped types have the same name
 GNISSEL004 | Gnissel | Error | Abstract types need a custom reader
 GNISSEL005 | Gnissel | Info | Query type is a type parameter
+GNISSEL006 | Gnissel | Warning | Query type is not accessible from a mappers class
 GNISSEL100 | Gnissel | Warning | Query is never executed

@@ -104,6 +104,23 @@ For a single parameter, the database type can also be given in the SQL: `{value:
 `MappingTechnique.Custom` generates no reader; you supply an `ObjectReader<T>` on the generated mappers class
 yourself. This is the way to read abstract types or types that need parsing.
 
+## Accessibility of mapped types
+
+Mapped types can be `public` or `internal`. A `private` (or `protected`) nested type can only be mapped by a
+`[DbMappers]` class declared inside the same class:
+
+```csharp
+public partial class UserRepository(DbContext db)
+{
+    private record NameRow(int Id, string Name);
+
+    [DbMappers]
+    private partial class Mappers;
+}
+```
+
+If no mappers class can access a queried type, the build warns with `GNISSEL006`.
+
 ## Arrays
 
 Arrays of built-in types are passed to the driver as one parameter: `WHERE id = ANY({ids})`.
@@ -120,5 +137,6 @@ with `GNISSEL`:
 | GNISSEL003 | Error | Two mapped types get the same mapper name. Rename one or use separate mappers classes |
 | GNISSEL004 | Error | An abstract type is queried. Query a concrete type or use `MappingTechnique.Custom` |
 | GNISSEL005 | Info | A query on a type parameter: register the concrete types with `[DbMap(typeof(T))]` |
+| GNISSEL006 | Warning | A queried type is private and not accessible from any `[DbMappers]` class. Make it internal or public, or nest a mappers class in the same class |
 | GNISSEL100 | Warning | A query or statement is created but never executed (usually a missing `await`) |
 | GNISSEL000 | Error | The generator failed. Please report it |

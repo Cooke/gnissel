@@ -58,11 +58,14 @@ internal sealed record TypeModel
     /// <summary>Types that are passed to and read from the database driver as is (System types, arrays).</summary>
     public bool IsBuildIn { get; init; }
 
-    /// <summary>Accessibility of the type (of the element type for arrays).</summary>
+    /// <summary>
+    /// The widest accessibility (public, internal or private) a generated member exposing the type can have.
+    /// </summary>
     public string AccessibilityText { get; init; } = "public";
 
     public bool IsPublic { get; init; }
 
+    /// <summary>Declared private or protected: only reachable by a mappers class in the same containing type.</summary>
     public bool IsPrivate { get; init; }
 
     public string? ContainingTypeKey { get; init; }
