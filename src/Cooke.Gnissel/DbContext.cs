@@ -209,8 +209,8 @@ public static class DbContextExtensions
     /// create one copy per request (or register it as a scoped service).
     /// </summary>
     /// <remarks>
-    /// The given variables replace any session variables of <paramref name="db"/>; they are not added to
-    /// them. Pass all variables in one call.
+    /// The variables are added to the session variables of <paramref name="db"/>. A variable with the same
+    /// name as an existing one replaces it. Use <c>WithoutSessionVariables</c> to start from none.
     /// </remarks>
     /// <example>
     /// <code>
@@ -229,7 +229,10 @@ public static class DbContextExtensions
     /// Returns a copy of the context where session variables are resolved by <paramref name="provider"/> each
     /// time a statement executes (ambient tenant with a singleton context).
     /// </summary>
-    /// <remarks>The provider replaces any session variables of <paramref name="db"/>.</remarks>
+    /// <remarks>
+    /// The variables are added to the session variables of <paramref name="db"/>. A variable with the same
+    /// name as an existing one replaces it.
+    /// </remarks>
     public static TContext WithSessionVariables<TContext>(
         this TContext db,
         Func<IReadOnlyList<SessionVariable>> provider
