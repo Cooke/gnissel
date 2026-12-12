@@ -2,8 +2,8 @@
 
 ## 0.15.0
 
-The first release on NuGet since 0.14.0: it also contains the changes listed under 0.14.1, which were not
-published separately.
+The first release on NuGet since 0.14.0: it also contains the changes listed under 0.14.1. The 0.14.1
+package on NuGet was published by mistake from the same code as 0.15.0, so it contains everything below.
 
 ### Fixed
 
