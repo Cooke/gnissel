@@ -3,6 +3,21 @@ using System.Runtime.CompilerServices;
 
 namespace Cooke.Gnissel;
 
+/// <summary>
+/// SQL text with parameters, written as an interpolated string. Every interpolated value becomes a database
+/// parameter (never text), so <c>$"SELECT * FROM users WHERE name = {name}"</c> is safe from SQL injection.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item><c>{value}</c>: a parameter.</item>
+/// <item><c>{value:jsonb}</c>: a parameter with an explicit database type name.</item>
+/// <item><c>{Sql.Id("users")}</c>: a quoted identifier (table or column name).</item>
+/// <item><c>{otherSql}</c>: another <see cref="Sql"/> value is composed into this one, keeping its parameters.</item>
+/// <item><c>{Sql.Inject(text)}</c>: raw SQL text. Never pass user input.</item>
+/// </list>
+/// A plain <c>string</c> cannot be passed where <see cref="Sql"/> is expected; use an interpolated string
+/// (<c>$"..."</c>) or, for trusted dynamic SQL, <c>$"{Sql.Inject(text)}"</c>.
+/// </remarks>
 [InterpolatedStringHandler]
 public class Sql
 {
@@ -20,28 +35,39 @@ public class Sql
 
     public Sql(int literalLength, int formattedCount)
     {
-        _fragments = new List<Fragment>(literalLength + formattedCount);
+        // An interpolated string has at most one literal in front of, between and after each formatted value
+        _fragments = new List<Fragment>(formattedCount * 2 + 1);
     }
 
     public IReadOnlyList<Fragment> Fragments => _fragments;
 
-    public void AppendSql(Sql sql) => _fragments.AddRange(sql.Fragments);
+    public void AppendSql(Sql sql) => _fragments.AddRange(sql._fragments);
 
     public void AppendLiteral(string s) => _fragments.Add(new Literal(s));
 
-    public void AppendLiteralValue(object? value) => _fragments.Add(new LiteralValue(value));
-
+    /// <summary>Creates a quoted identifier (table or column name) for use in an interpolated SQL string.</summary>
     public static Identifier Id(string identifier) => new(identifier);
 
     public void AppendIdentifier(string identifier) => _fragments.Add(new Identifier(identifier));
 
-    public readonly record struct Raw(String Value);
+    public readonly record struct Raw(string Value);
 
+    /// <summary>
+    /// Injects raw SQL text. The text is not escaped or parameterized: never pass user input.
+    /// </summary>
     public static Raw Inject(string raw) => new(raw);
 
     public void AppendFormatted(Raw raw) => _fragments.Add(new Literal(raw.Value));
 
+    public void AppendFormatted(Identifier identifier) => _fragments.Add(identifier);
+
+    /// <summary>Composes another SQL value into this one, keeping its parameters.</summary>
+    public void AppendFormatted(Sql sql) => AppendSql(sql);
+
     public void AppendFormatted<T>(T t) => AppendParameter(t);
+
+    public void AppendFormatted<T>(T t, string? format) =>
+        _fragments.Add(new Parameter<T>(t, format));
 
     public void AppendParameter<T>(T t) => _fragments.Add(new Parameter<T>(t, null));
 
@@ -53,35 +79,30 @@ public class Sql
     public void AppendDbParameter(DbParameter dbParameter) =>
         _fragments.Add(new DbParameterContainer(dbParameter));
 
-    public void AppendFormatted<T>(T t, string? format) =>
-        _fragments.Add(new Parameter<T>(t, format));
-
     public abstract record Fragment;
 
-    public record Literal(string Value) : Fragment;
+    public sealed record Literal(string Value) : Fragment;
 
-    public record Identifier(string Value) : Fragment;
+    public sealed record Identifier(string Value) : Fragment;
 
     public abstract record Parameter : Fragment
     {
         public abstract void WriteParameter(ISqlParameterWriter writer);
     }
 
-    public record Parameter<T>(T Value, string? Format) : Parameter
+    public sealed record Parameter<T>(T Value, string? Format) : Parameter
     {
         public override void WriteParameter(ISqlParameterWriter writer) =>
             writer.Write(Value, Format);
     }
 
-    public record RuntimeTypedParameter(Type Type, object? Value, string? Format) : Parameter
+    public sealed record RuntimeTypedParameter(Type Type, object? Value, string? Format) : Parameter
     {
         public override void WriteParameter(ISqlParameterWriter writer) =>
             writer.Write(Type, Value, Format);
     }
 
-    public record DbParameterContainer(DbParameter Value) : Fragment;
-
-    public record LiteralValue(object? Value) : Fragment;
+    public sealed record DbParameterContainer(DbParameter Value) : Fragment;
 }
 
 public interface ISqlParameterWriter

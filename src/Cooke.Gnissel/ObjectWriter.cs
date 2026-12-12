@@ -34,14 +34,20 @@ public class ObjectWriter<T>(
 
     void IObjectWriter.Write(object? value, IParameterWriter parameterWriter)
     {
-        if (value is not T valueAsT)
+        if (value is T valueAsT)
+        {
+            Write(valueAsT, parameterWriter);
+        }
+        else if (value is null && default(T) is null)
+        {
+            Write(default!, parameterWriter);
+        }
+        else
         {
             throw new InvalidOperationException(
-                $"Cannot write value of type {value?.GetType()} to {typeof(T)}"
+                $"Cannot write value of type {value?.GetType().ToString() ?? "null"} using the writer for {typeof(T)}"
             );
         }
-
-        Write(valueAsT, parameterWriter);
     }
 }
 

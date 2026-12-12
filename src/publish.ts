@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import { $ } from "bun";
-import { parseStringPromise } from "xml2js";
 
 // Configuration
 const NUGET_SOURCE = "https://api.nuget.org/v3/index.json";
@@ -18,17 +17,13 @@ if (!NUGET_API_KEY) {
   process.exit(1);
 }
 
-// Read version from csproj file
-async function getVersion(projectPath: string): Promise<string> {
-  const file = Bun.file(projectPath);
-  const content = await file.text();
-  const parsed = await parseStringPromise(content);
-  const version = parsed.Project.PropertyGroup.find((pg: any) => pg.Version)?.[
-    "Version"
-  ][0];
+// Read the shared package version from Directory.Build.props
+async function getVersion(_projectPath: string): Promise<string> {
+  const content = await Bun.file("./Directory.Build.props").text();
+  const version = content.match(/<GnisselVersion>([^<]+)<\/GnisselVersion>/)?.[1];
 
   if (!version) {
-    throw new Error(`Version not found in ${projectPath}`);
+    throw new Error("GnisselVersion not found in Directory.Build.props");
   }
 
   return version;
@@ -48,10 +43,10 @@ async function publish() {
 
     // Build projects
     console.log("🔨 Building Cooke.Gnissel...");
-    await $`dotnet build -c Release ${projects.gnissel}`;
+    await $`dotnet pack -c Release ${projects.gnissel}`;
 
     console.log("🔨 Building Cooke.Gnissel.Npgsql...");
-    await $`dotnet build -c Release ${projects.npgsql}`;
+    await $`dotnet pack -c Release ${projects.npgsql}`;
 
     console.log();
 

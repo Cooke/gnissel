@@ -1,0 +1,145 @@
+# Gnissel usage guide for AI coding agents
+
+This file ships inside the `Cooke.Gnissel` NuGet package. It is the shortest correct path to working code.
+Gnissel is a micro ORM for .NET and PostgreSQL: you write SQL as interpolated strings, values become
+parameters, and rows are mapped by source generated code. There is no change tracking and no navigation
+properties.
+
+## Setup (once per application)
+
+```csharp
+using Cooke.Gnissel;
+using Cooke.Gnissel.Npgsql;
+using Cooke.Gnissel.Queries;   // ToArrayAsync, ToListAsync, ...
+using Npgsql;
+
+[DbMappers]                              // must be partial; the source generator fills it in
+public partial class Mappers;
+
+public record User(int Id, string Name, int? Age);
+
+var adapter = new NpgsqlDbAdapter(NpgsqlDataSource.Create(connectionString));
+var db = new DbContext(new DbOptions(adapter, new Mappers(new SnakeCaseDbNameProvider())));
+// DbContext is thread safe: register it as a singleton.
+```
+
+`SnakeCaseDbNameProvider` maps `UserName` to column `user_name` and type `User` to table `users`.
+`DefaultDbNameProvider` keeps names as they are. Column matching is case-sensitive.
+
+## Rules
+
+1. SQL is always an interpolated string (`$"..."`). Every `{value}` becomes a database parameter, never text.
+   Do not quote placeholders: write `WHERE name = {name}`, not `WHERE name = '{name}'`.
+2. A plain `string` cannot be passed as SQL. For dynamic identifiers use `{Sql.Id(tableName)}`. Compose SQL by
+   interpolating another `Sql` value. `{Sql.Inject(text)}` inserts raw text: never use it with user input.
+3. Queries are lazy. Nothing runs until you `await` (`NonQuery`, `QuerySingle`, `QuerySingleOrDefault`),
+   enumerate with `await foreach`, or call `ToArrayAsync()` / `ToListAsync()`. A statement that is created
+   but not awaited does nothing.
+4. Types used in `Query<T>`, `QuerySingle<T>`, `Table<T>` and as parameters are discovered at compile time.
+   If you get "No reader found for type X" or "No writer found for type X", add `[DbMap(typeof(X))]` to the
+   mappers class. Generic methods like `Get<T>() => db.Query<T>(...)` need this for each `T`.
+5. Result columns are matched to constructor parameters/properties by name through the name provider.
+   Alias columns when names differ: `SELECT full_name AS name`.
+6. Pass a `CancellationToken` to `ToArrayAsync(ct)` / `ExecuteAsync(ct)`.
+
+## Everyday operations
+
+```csharp
+// Many rows
+User[] adults = await db.Query<User>($"SELECT * FROM users WHERE age >= {18}").ToArrayAsync(ct);
+
+// Exactly one row (throws if 0 or >1) / zero or one row
+User user = await db.QuerySingle<User>($"SELECT * FROM users WHERE id = {id}");
+User? maybe = await db.QuerySingleOrDefault<User>($"SELECT * FROM users WHERE name = {name} LIMIT 1");
+
+// Scalars and tuples
+int count = await db.QuerySingle<int>($"SELECT count(*)::int FROM users");
+var pairs = await db.Query<(User user, Device? device)>(
+    $"SELECT u.*, d.* FROM users u LEFT JOIN devices d ON d.user_id = u.id").ToArrayAsync();
+// A nullable complex type is null when all of its columns are null (LEFT JOIN without match).
+
+// Write; the result is the number of affected rows
+int affected = await db.NonQuery($"UPDATE users SET name = {name} WHERE id = {id}");
+
+// Explicit database type for a parameter
+await db.NonQuery($"INSERT INTO docs(body) VALUES ({json:jsonb})");
+
+// IN lists: pass an array
+var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").ToArrayAsync();
+
+// Several statements in one round trip (atomic)
+await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
+```
+
+## Transactions
+
+```csharp
+await db.Transaction(async tx =>
+{
+    var balance = await tx.QuerySingle<decimal>($"SELECT balance FROM accounts WHERE id = {id} FOR UPDATE");
+    await tx.NonQuery($"UPDATE accounts SET balance = {balance - amount} WHERE id = {id}");
+}, cancellationToken: ct);
+```
+
+Use `tx` (not `db`) inside the lambda. The transaction commits when the lambda returns and rolls back when it
+throws. Calling `Transaction` on a `tx` joins the same transaction. Do not run statements in parallel
+(`Task.WhenAll`) on one transaction.
+
+## Multi-tenancy with PostgreSQL row level security
+
+Create the policy in a migration (the application role must not be a superuser or have BYPASSRLS):
+
+```csharp
+new FuncMigration("users tenant isolation", (db, ct) =>
+    db.EnableTenantIsolationAsync("users", tenantColumn: "tenant_id", tenantColumnType: "uuid", cancellationToken: ct))
+```
+
+Scope a context to a tenant; every statement then runs with `app.tenant_id` set for its transaction only
+(safe with connection pooling, one round trip):
+
+```csharp
+var tenantDb = db.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
+var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); // only this tenant's rows
+await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is defaulted
+```
+
+In ASP.NET Core register the tenant scoped context per request:
+
+```csharp
+services.AddSingleton(db);
+services.AddScoped(sp => sp.GetRequiredService<DbContext>()
+    .WithSessionVariables(("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())));
+```
+
+Without the session variable the policy matches no rows and rejects writes (fail closed). Do not also add
+`WHERE tenant_id = ...` filters as a substitute for the policy; the policy is the security boundary.
+
+## Derived contexts and typed tables (optional)
+
+```csharp
+public class AppDbContext(DbOptions options) : DbContext(options), IDbContext<AppDbContext>
+{
+    public static AppDbContext Create(DbOptions options) => new(options);   // required by IDbContext<T>
+    public Table<User> Users { get; } = new(options);
+}
+
+await db.Users.Insert(new User(0, "Bob", 25));
+var bobs = await db.Users.Where(x => x.Name == "Bob").OrderBy(x => x.Id).ToArrayAsync();
+await db.Users.Set(x => x.Name, "Robert").Where(x => x.Id == 1);
+await db.Users.Delete().Where(x => x.Id == 1);       // .WithoutWhere() to affect all rows
+```
+
+Typed queries cover simple filters, joins, ordering, grouping and aggregates. For anything else write SQL with
+`db.Query<T>($"...")`; an unsupported expression throws `NotSupportedException` at execution time.
+
+## Common mistakes
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `cannot convert from 'string' to 'Sql'` | Add `$` in front of the string, or use `Sql.Id` / `Sql.Inject`. |
+| Statement has no effect | It was not awaited. |
+| `No reader/writer found for type X` | Add `[DbMap(typeof(X))]` to the `[DbMappers]` class; the class must be `partial`. |
+| `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
+| `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |
+| `TContext must implement IDbContext<TContext>` | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
+| Tenant sees no rows | The context was not created with `WithSessionVariables`, or the value does not match the column type. |

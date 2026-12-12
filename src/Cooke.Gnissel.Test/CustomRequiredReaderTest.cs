@@ -43,7 +43,7 @@ public partial class CustomRequiredReaderTest
     public async Task Read()
     {
         var results = await _db.Query<GameClass>($"SELECT 'Warrior'").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { GameClass.Warrior }, results);
+        Assert.That(results, Is.EqualTo(new[] { GameClass.Warrior }));
     }
 
     private class GameClass

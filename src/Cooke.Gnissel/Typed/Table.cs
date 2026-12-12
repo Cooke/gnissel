@@ -22,18 +22,30 @@ public record TableOptions(DbOptions DbOptions)
     public string? Name { get; init; }
 };
 
+/// <summary>
+/// A database table mapped to <typeparamref name="T"/>, providing typed insert, update, delete and query
+/// builders. Declare tables as properties on a <see cref="DbContext"/> subclass:
+/// <c>public Table&lt;User&gt; Users { get; } = new(options);</c>. Creating a table is cheap; column metadata and
+/// SQL are resolved on first use.
+/// </summary>
 public class Table<T> : ITable, IQuery<T>
 {
     private readonly DbOptions _options;
-    private readonly Query<T> _query;
-    private readonly ObjectWriter<T> _writer;
+    private readonly string? _explicitName;
+    private string? _name;
+    private IReadOnlyCollection<Column<T>>? _columns;
+    private Query<T>? _query;
+    private ObjectWriter<T>? _writer;
 
     public Table(Table<T> copy, DbOptions options)
-        : this(options)
     {
-        Columns = copy.Columns;
-        Name = copy.Name;
         _options = options;
+        _explicitName = copy._explicitName;
+        if (ReferenceEquals(copy._options.MapperProvider, options.MapperProvider))
+        {
+            _columns = copy._columns;
+            _name = copy._name;
+        }
     }
 
     public Table(DbOptions options)
@@ -41,30 +53,33 @@ public class Table<T> : ITable, IQuery<T>
 
     public Table(TableOptions options)
     {
-        var dbOptions = options.DbOptions;
-        _writer = dbOptions.GetWriter<T>();
-        Columns = ColumnBuilder.CreateColumns<T>(options).ToImmutableArray();
-        Name =
-            options.Name
-            ?? options.DbOptions.MapperProvider.NameProvider.ToTableName(typeof(T).Name)
-            ?? throw new InvalidOperationException("Table name is not set and cannot be inferred");
-        _options = dbOptions;
-        var objectReader = dbOptions.GetReader<T>();
-
-        _query = new Query<T>(
-            dbOptions.RenderSql(dbOptions.DbAdapter.Generate(CreateExpressionQuery(), dbOptions)),
-            (reader, cancellationToken) => reader.ReadRows(objectReader, cancellationToken),
-            dbOptions.DbConnector
-        );
+        _options = options.DbOptions;
+        _explicitName = options.Name;
     }
 
-    public string Name { get; }
+    public string Name =>
+        _name ??=
+            _explicitName
+            ?? _options.MapperProvider.NameProvider.ToTableName(typeof(T).Name)
+            ?? throw new InvalidOperationException(
+                $"The table name for {typeof(T)} is not set and {_options.MapperProvider.NameProvider.GetType()} returned null. Pass a name: new Table<{typeof(T).Name}>(new TableOptions(options) {{ Name = \"...\" }})."
+            );
 
     IReadOnlyCollection<IColumn> ITable.Columns => Columns;
 
-    public IReadOnlyCollection<Column<T>> Columns { get; }
+    public IReadOnlyCollection<Column<T>> Columns =>
+        _columns ??= ColumnBuilder.CreateColumns<T>(_options).ToImmutableArray();
 
     public Type Type => typeof(T);
+
+    private ObjectWriter<T> Writer => _writer ??= _options.GetWriter<T>();
+
+    private Query<T> SelectAllQuery =>
+        _query ??= new Query<T>(
+            _options,
+            _options.RenderSql(_options.DbAdapter.Generate(CreateExpressionQuery(), _options)),
+            _options.GetReader<T>()
+        );
 
     public InsertQuery<T> Insert(T instance) =>
         new(this, Columns, _options, [CreateRowParameters(instance)]);
@@ -143,7 +158,7 @@ public class Table<T> : ITable, IQuery<T>
     private RowParameters CreateRowParameters(T instance)
     {
         var parameterWriter = new ListParameterWriter(_options, Columns.Count);
-        _writer.Write(instance, parameterWriter);
+        Writer.Write(instance, parameterWriter);
         return new(parameterWriter.Parameters);
     }
 
@@ -155,8 +170,8 @@ public class Table<T> : ITable, IQuery<T>
             Parameters.Add(options.CreateParameter(value, dbType));
     }
 
-    public RenderedSql RenderedSql => _query.RenderedSql;
+    public RenderedSql RenderedSql => SelectAllQuery.RenderedSql;
 
     public IAsyncEnumerable<T> ToAsyncEnumerable(CancellationToken cancellationToken = default) =>
-        _query.ToAsyncEnumerable(cancellationToken);
+        SelectAllQuery.ToAsyncEnumerable(cancellationToken);
 }

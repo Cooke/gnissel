@@ -1,0 +1,60 @@
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /src
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Stockholm
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: deps
+    labels:
+      - dependencies
+    groups:
+      # What ends up in the published packages: reviewed on its own, triggers a release when merged
+      runtime:
+        patterns:
+          - "Npgsql"
+          - "Microsoft.Extensions.*"
+      # Test and build tooling: one PR per week, safe to auto-merge when CI is green
+      test-and-tooling:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "Npgsql"
+          - "Microsoft.Extensions.*"
+          - "Microsoft.CodeAnalysis.CSharp"
+    ignore:
+      # The source generator must load in the oldest supported compiler; Roslyn is bumped manually
+      # together with the minimum supported SDK (see src/Directory.Packages.props).
+      - dependency-name: "Microsoft.CodeAnalysis.CSharp"
+
+  - package-ecosystem: dotnet-sdk
+    directory: /src
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps
+    labels:
+      - dependencies
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    labels:
+      - dependencies
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+# Security updates: enable "Dependabot security updates" in the repository settings. They are opened
+# immediately (not on the weekly schedule) and use the settings of the matching entry above.

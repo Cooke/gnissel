@@ -64,7 +64,7 @@ public partial class MappingTests
     public async Task ReadSinglePrimitiveField()
     {
         var results = await _db.Query<int>($"SELECT 1").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { 1 }, results);
+        Assert.That(results, Is.EqualTo(new[] { 1 }));
     }
 
     [Test]
@@ -76,7 +76,7 @@ public partial class MappingTests
                 x => new User(x.GetInt32(0), x.GetString(x.GetOrdinal("name")), x.GetInt32("age"))
             )
             .ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { new User(0, "Bob", 25) }, results);
+        Assert.That(results, Is.EqualTo(new[] { new User(0, "Bob", 25) }));
     }
 
     [Test]
@@ -84,7 +84,7 @@ public partial class MappingTests
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<User>($"SELECT * FROM users").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { new User(0, "Bob", 25) }, results);
+        Assert.That(results, Is.EqualTo(new[] { new User(0, "Bob", 25) }));
     }
 
     [Test]
@@ -93,10 +93,7 @@ public partial class MappingTests
         await _db.Users.Insert(new User(1, "Bob", 25));
         var results = await _db.Query<UserWithParametersInDifferentOrder>($"SELECT * FROM users")
             .ToArrayAsync();
-        CollectionAssert.AreEqual(
-            new[] { new UserWithParametersInDifferentOrder(25, 1, "Bob") },
-            results
-        );
+        Assert.That(results, Is.EqualTo(new[] { new UserWithParametersInDifferentOrder(25, 1, "Bob") }));
     }
 
     [Test]
@@ -117,7 +114,7 @@ public partial class MappingTests
     {
         await _db.Users.Insert(new User(1, "Bob", 25));
         var results = await _db.Query<(int, string, int)>($"SELECT * FROM users").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { (1, "Bob", 25) }, results);
+        Assert.That(results, Is.EqualTo(new[] { (1, "Bob", 25) }));
     }
 
     [Test]
@@ -132,7 +129,7 @@ public partial class MappingTests
                 $"SELECT timestamp_with_timezone, timestamp_without_timezone FROM dates"
             )
             .ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { (withTimeZone, withoutTimeZone) }, results);
+        Assert.That(results, Is.EqualTo(new[] { (withTimeZone, withoutTimeZone) }));
     }
 
     [Test]
@@ -142,14 +139,14 @@ public partial class MappingTests
                 $"SELECT null as id, null as name, null as age, null as description"
             )
             .ToArrayAsync();
-        CollectionAssert.AreEqual(new User?[] { null }, results);
+        Assert.That(results, Is.EqualTo(new User?[] { null }));
     }
 
     [Test]
     public async Task ReadNullValueType()
     {
         var results = await _db.Query<TimeSpan?>($"SELECT null::int").ToArrayAsync();
-        CollectionAssert.AreEqual(new TimeSpan?[] { null }, results);
+        Assert.That(results, Is.EqualTo(new TimeSpan?[] { null }));
     }
 
     [Test]
@@ -159,10 +156,7 @@ public partial class MappingTests
                 $"SELECT 1 as id, 'Bob' as name, 30 as age, NULL as description, 2 as id, 'Sara' as name, 25 as age, NULL as description, null as id, null as name, null as age, null as description"
             )
             .ToArrayAsync();
-        CollectionAssert.AreEqual(
-            new (User, User, User?)[] { (new User(1, "Bob", 30), new User(2, "Sara", 25), null) },
-            results
-        );
+        Assert.That(results, Is.EqualTo(new (User, User, User?)[] { (new User(1, "Bob", 30), new User(2, "Sara", 25), null) }));
     }
 
     [Test]
@@ -171,10 +165,7 @@ public partial class MappingTests
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<UserWithTypedPrimitives>($"SELECT name, age FROM users")
             .ToArrayAsync();
-        CollectionAssert.AreEqual(
-            new[] { new UserWithTypedPrimitives(new("Bob")) { Age = new(25) } },
-            results
-        );
+        Assert.That(results, Is.EqualTo(new[] { new UserWithTypedPrimitives(new("Bob")) { Age = new(25) } }));
     }
 
     [Test]
@@ -182,14 +173,14 @@ public partial class MappingTests
     {
         await _db.Users.Insert(new User(0, "Bob", 25));
         var results = await _db.Query<Name>($"SELECT name FROM users").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { new Name("Bob") }, results);
+        Assert.That(results, Is.EqualTo(new[] { new Name("Bob") }));
     }
 
     [Test]
     public async Task WrappedNullablePrimitiveMapping()
     {
         var results = await _db.Query<Name?>($"SELECT NULL").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { (Name?)null }, results);
+        Assert.That(results, Is.EqualTo(new[] { (Name?)null }));
     }
 
     [Test]
@@ -197,7 +188,7 @@ public partial class MappingTests
     {
         await _db.NonQuery($"INSERT INTO users (id, name) VALUES (0, {UserName.Bob})");
         var results = await _db.Query<UserName>($"SELECT name FROM users").ToArrayAsync();
-        CollectionAssert.AreEqual(new[] { UserName.Bob }, results);
+        Assert.That(results, Is.EqualTo(new[] { UserName.Bob }));
     }
 
     [Test]

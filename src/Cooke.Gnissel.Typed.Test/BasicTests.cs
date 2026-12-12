@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
 using Cooke.Gnissel.Typed.Test.Fixtures;
@@ -16,7 +16,7 @@ public partial class BasicTests : IDisposable
         databaseFixture.SetOutputHelper(testOutputHelper);
         db = new TestDbContext(
             new(
-                new NpgsqlDbAdapter(databaseFixture.DataSourceBuilder.Build()),
+                new NpgsqlDbAdapter(databaseFixture.DataSource),
                 new DbMappers(new SnakeCaseDbNameProvider())
             )
         );
@@ -48,7 +48,7 @@ public partial class BasicTests : IDisposable
         var sara = new User(2, "Sara", 25) { OptionalWeight = 32 };
         await db.Users.Insert(sara);
 
-        var users = await db.Query<User>($"SELECT * FROM users").ToArrayAsync();
+        var users = await db.Query<User>($"SELECT * FROM users ORDER BY id").ToArrayAsync();
 
         Assert.Equal([bob, sara], users);
     }
@@ -58,7 +58,7 @@ public partial class BasicTests : IDisposable
     {
         await db.Users.Insert(new User(1, "Bob", 25), new User(2, "Sara", 25));
 
-        var users = await db.Query<User>($"SELECT * FROM users").ToArrayAsync();
+        var users = await db.Query<User>($"SELECT * FROM users ORDER BY id").ToArrayAsync();
 
         Assert.Equal(new[] { (1, "Bob"), (2, "Sara") }, users.Select(x => (x.Id, x.Name)));
     }
@@ -71,7 +71,7 @@ public partial class BasicTests : IDisposable
             db.Users.Insert(new User(2, "Sara", 25))
         );
 
-        var users = await db.Query<User>($"SELECT * FROM users").ToArrayAsync();
+        var users = await db.Query<User>($"SELECT * FROM users ORDER BY id").ToArrayAsync();
 
         Assert.Equal(new[] { (1, "Bob"), (2, "Sara") }, users.Select(x => (x.Id, x.Name)));
     }
@@ -82,7 +82,7 @@ public partial class BasicTests : IDisposable
         await db.Users.Insert(new User(1, "Bob", 25));
         await db.Users.Insert(new User(2, "Sara", 25));
 
-        var users = await db.Users.ToArrayAsync();
+        var users = await db.Users.OrderBy(x => x.Id).ToArrayAsync();
 
         Assert.Equal([new User(1, "Bob", 25), new User(2, "Sara", 25)], users);
     }
@@ -173,7 +173,7 @@ public partial class BasicTests : IDisposable
 
         var names = await db.Users.Select(x => x.Name).ToArrayAsync();
 
-        Assert.Equal(["Bob", "Sara"], names);
+        Assert.Equal(["Bob", "Sara"], names.Order());
     }
 
     [Fact]
@@ -184,7 +184,10 @@ public partial class BasicTests : IDisposable
 
         var users = await db.Users.Select(x => new { x.Name, x.Age }).ToArrayAsync();
 
-        Assert.Equal([new { Name = "Bob", Age = 25 }, new { Name = "Sara", Age = 25 }], users);
+        Assert.Equal(
+            [new { Name = "Bob", Age = 25 }, new { Name = "Sara", Age = 25 }],
+            users.OrderBy(x => x.Name)
+        );
     }
 
     [Fact]
@@ -195,7 +198,10 @@ public partial class BasicTests : IDisposable
 
         var users = await db.Users.Select(x => new PartialUser(x.Id, x.Name, x.Age)).ToArrayAsync();
 
-        Assert.Equal([new PartialUser(1, "Bob", 25), new PartialUser(2, "Sara", 25)], users);
+        Assert.Equal(
+            [new PartialUser(1, "Bob", 25), new PartialUser(2, "Sara", 25)],
+            users.OrderBy(x => x.Id)
+        );
     }
 
     [Fact]
@@ -206,7 +212,7 @@ public partial class BasicTests : IDisposable
 
         var usersIds = await db.Users.Select<int?>(x => x.Id).ToArrayAsync();
 
-        Assert.Equal([1, 2], usersIds);
+        Assert.Equal([1, 2], usersIds.Order());
     }
 
     [Fact]
@@ -459,7 +465,7 @@ public partial class BasicTests : IDisposable
 
         var users = await db.Users.GroupBy(x => x.Age).Select(x => x.Age).ToArrayAsync();
 
-        Assert.Equal([30, 20], users);
+        Assert.Equal([30, 20], users.OrderDescending());
     }
 
     [Fact]
@@ -475,7 +481,10 @@ public partial class BasicTests : IDisposable
             .Select(x => new { x.Age, Count = Db.Count(x.Id) })
             .ToArrayAsync();
 
-        Assert.Equal([new { Age = 30, Count = 1 }, new { Age = 20, Count = 2 }], numUsersByAge);
+        Assert.Equal(
+            [new { Age = 30, Count = 1 }, new { Age = 20, Count = 2 }],
+            numUsersByAge.OrderByDescending(x => x.Age)
+        );
     }
 
     private class TestDbContext(DbOptions options) : DbContext(options)
@@ -490,3 +499,7 @@ public partial class BasicTests : IDisposable
     [DbMappers]
     private partial class DbMappers;
 }
+
+
+
+

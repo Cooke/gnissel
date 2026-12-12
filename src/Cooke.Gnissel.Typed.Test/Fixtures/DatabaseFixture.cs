@@ -1,4 +1,4 @@
-#region
+﻿#region
 
 using Cooke.Gnissel.Typed.Test.Utils;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,7 +28,7 @@ public class DatabaseFixture : IDisposable
         );
         var sp = services.BuildServiceProvider();
 
-        _postgres = new PostgreSqlBuilder().Build();
+        _postgres = new PostgreSqlBuilder("postgres:18-alpine").Build();
         _postgres.StartAsync().Wait();
         _dataSourceBuilder = new NpgsqlDataSourceBuilder(
             new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
@@ -40,8 +40,14 @@ public class DatabaseFixture : IDisposable
 
     public NpgsqlDataSourceBuilder DataSourceBuilder => _dataSourceBuilder;
 
+    private NpgsqlDataSource? _dataSource;
+
+    /// <summary>One shared data source (and connection pool) for all tests; building one per test exhausts max_connections.</summary>
+    public NpgsqlDataSource DataSource => _dataSource ??= _dataSourceBuilder.Build();
+
     public void Dispose()
     {
+        _dataSource?.Dispose();
         _postgres.DisposeAsync().GetAwaiter().GetResult();
     }
 
@@ -50,3 +56,4 @@ public class DatabaseFixture : IDisposable
         _testOutputHelper = testOutputHelper;
     }
 }
+

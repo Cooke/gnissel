@@ -1,48 +1,34 @@
-#region
-
-using System.Data.Common;
 using System.Runtime.CompilerServices;
-using Cooke.Gnissel.Services;
-
-#endregion
 
 namespace Cooke.Gnissel.Queries;
 
-public class SingleQuery<TOut>
+/// <summary>
+/// A lazily executed query that returns exactly one row. Throws <see cref="InvalidOperationException"/>
+/// when the result has no rows or more than one row. Await it directly or call <see cref="ExecuteAsync"/>.
+/// </summary>
+public class SingleQuery<TOut>(Query<TOut> innerQuery)
 {
-    private readonly Query<TOut> _innerQuery;
-
-    public SingleQuery(
-        RenderedSql renderedSql,
-        Func<DbDataReader, CancellationToken, IAsyncEnumerable<TOut>> rowReader,
-        IDbConnector dbConnector
-    )
-    {
-        _innerQuery = new(renderedSql, rowReader, dbConnector);
-    }
-
-    public SingleQuery(Query<TOut> innerQuery)
-    {
-        _innerQuery = innerQuery;
-    }
-
-    public RenderedSql RenderedSql => _innerQuery.RenderedSql;
+    public RenderedSql RenderedSql => innerQuery.RenderedSql;
 
     public async ValueTask<TOut> ExecuteAsync(CancellationToken cancellationToken = default)
     {
-        await using var enumerator = _innerQuery.GetAsyncEnumerator(cancellationToken);
-        if (!await enumerator.MoveNextAsync())
+        var rows = new List<TOut>(1);
+        var hasMore = await innerQuery.ReadIntoAsync(rows, 1, cancellationToken).ConfigureAwait(false);
+        if (rows.Count == 0)
         {
-            throw new InvalidOperationException("Sequence contains no elements");
+            throw new InvalidOperationException(
+                $"Expected exactly one row of {typeof(TOut)} but the query returned no rows. Use QuerySingleOrDefault/FirstOrDefault if no row is a valid outcome. SQL: {RenderedSql.CommandText}"
+            );
         }
 
-        var result = enumerator.Current;
-        if (await enumerator.MoveNextAsync())
+        if (hasMore)
         {
-            throw new InvalidOperationException("Sequence contains more than one element");
+            throw new InvalidOperationException(
+                $"Expected exactly one row of {typeof(TOut)} but the query returned more than one row. Add a LIMIT 1 or a more specific WHERE clause. SQL: {RenderedSql.CommandText}"
+            );
         }
 
-        return result;
+        return rows[0];
     }
 
     public ValueTaskAwaiter<TOut> GetAwaiter() => ExecuteAsync().GetAwaiter();

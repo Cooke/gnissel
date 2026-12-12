@@ -1,4 +1,4 @@
-﻿using System.CodeDom.Compiler;
+using System.CodeDom.Compiler;
 using Microsoft.CodeAnalysis;
 
 namespace Cooke.Gnissel.SourceGeneration;
@@ -84,11 +84,12 @@ public partial class Generator
                     break;
 
                 case MappingTechnique.AsString:
-                    sourceWriter.WriteLine("parameterWriter.Write(value.ToString());");
+                    // value is a nullable enum here: null must be written as NULL, not as an empty string
+                    sourceWriter.WriteLine("parameterWriter.Write(value?.ToString());");
                     break;
 
                 case MappingTechnique.AsInteger:
-                    sourceWriter.WriteLine("parameterWriter.Write((int)value);");
+                    sourceWriter.WriteLine("parameterWriter.Write((int?)value);");
                     break;
 
                 default:

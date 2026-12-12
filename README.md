@@ -1,41 +1,44 @@
 # Gnissel - Micro ORM
 
-An alternative database mapper for .NET, instead of Dapper or Entity Framework.
+A micro ORM for .NET and PostgreSQL. An alternative to Dapper and Entity Framework for people (and coding
+agents) who prefer to write SQL.
 
 ## Features
 
+- SQL as interpolated strings where every value becomes a parameter
+- Source generated mapping (no reflection, trimming and Native AOT friendly)
 - Thread safe database context (can be used as a singleton)
-- Async enumerable interface (combines well with System.Async.Linq)
-- Utilizes the DataSource API introduced in .NET 7
-- No change tracking
-- No navigation properties
-- Strongly typed queries via [Typed namespace](#typed-namespace)
+- Async enumerable interface
+- Transactions and batching
+- Row level security support for multi-tenant applications
+- Migrations
+- Optional strongly typed queries via the [Typed namespace](#typed-namespace)
+- No change tracking, no navigation properties
 
-## Limitations
-
-- Currently only a Postgres adapter exists
+Requires .NET 11. Currently only a PostgreSQL adapter exists.
 
 ## Installation
 
-`dotnet add Cooke.Gnissel`
+```
+dotnet add package Cooke.Gnissel
+dotnet add package Cooke.Gnissel.Npgsql
+```
 
-Postgres adapter:
-`dotnet add Cooke.Gnissel.Npgsql`
+Using a coding agent? The package ships a compact usage guide: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Setup
 
-Define a "mappers" class to hold source generated code for mapping to and from the database:
+Define a "mappers" class to hold the source generated code for mapping to and from the database:
 
 ```csharp
 [DbMappers]
 public partial class Mappers;
 ```
 
-Create DbContext:
+Create a DbContext:
 
 ```csharp
-var connectionString = "...";
-var adapter = new NpgsqlDbAdapter(NpgsqlDataSource.Create(connectionString)); // Provider specific code
+var adapter = new NpgsqlDbAdapter(NpgsqlDataSource.Create(connectionString));
 var mappers = new Mappers(new SnakeCaseDbNameProvider());
 var dbContext = new DbContext(new DbOptions(adapter, mappers));
 ```
@@ -51,63 +54,70 @@ public record Device(int Id, string Name, int UserId);
 
 #### Query
 
+Queries are lazy: nothing is sent to the database until the query is awaited, enumerated or materialized.
+
 ```csharp
 var allUsers = await dbContext.Query<User>($"SELECT * FROM users").ToArrayAsync();
-var user = await dbContext.QuerySingle<User>($"SELECT * FROM users WHERE id=1");
-var maybeUser = await dbContext.QuerySingleOrDefault<User>($"SELECT * FROM users WHERE name=chad LIMIT 1");
+var user = await dbContext.QuerySingle<User>($"SELECT * FROM users WHERE id = 1");
+var maybeUser = await dbContext.QuerySingleOrDefault<User>($"SELECT * FROM users WHERE name = 'chad' LIMIT 1");
+
+await foreach (var u in dbContext.Query<User>($"SELECT * FROM users"))
+{
+    // streamed row by row
+}
 ```
 
 #### Non query
 
 ```csharp
-await dbContext.NonQuery($"INSERT INTO users(name) VALUES('Foo')");
+int affectedRows = await dbContext.NonQuery($"INSERT INTO users(name) VALUES('Foo')");
 ```
 
 #### Parameters
 
+Interpolated values are sent as database parameters and can never cause SQL injection.
+
 ```csharp
 var userId = 1;
-var userById = await dbContext.QuerySingle<User>($"SELECT * FROM users WHERE id={userId}");
+var userById = await dbContext.QuerySingle<User>($"SELECT * FROM users WHERE id = {userId}");
+```
+
+A database type can be specified with a format specifier:
+
+```csharp
+await dbContext.NonQuery($"INSERT INTO documents(body) VALUES ({json:jsonb})");
 ```
 
 #### Query multiple types
 
 ```csharp
 var devicesWithUserName = await dbContext.Query<(string userName, Device device)>(
-    $"SELECT u.name, ud.* FROM users AS u JOIN user_devices AS ud ON u.id=ud.user_id")
+    $"SELECT u.name, ud.* FROM users AS u JOIN user_devices AS ud ON u.id = ud.user_id")
     .ToArrayAsync();
 ```
 
 #### Null support
 
-If all columns are null in a complex type, the result will be null for that complex type.
+If all columns of a complex type are null, the result is null for that complex type.
 
 ```csharp
 var usersWithDevices = await dbContext.Query<(User user, Device? device)>(
-    $"SELECT u.*, ud.* FROM users AS u LEFT JOIN user_devices AS ud ON u.id=ud.user_id")
+    $"SELECT u.*, ud.* FROM users AS u LEFT JOIN user_devices AS ud ON u.id = ud.user_id")
     .ToArrayAsync();
 ```
 
-#### Dynamic SQL (injection)
+#### Dynamic SQL
 
 ```csharp
-var devicesWithUserName = await dbContext.Query<string>(
-    $"SELECT name FROM {Sql.Inject("users")}")
-    .ToArrayAsync();
-```
+// Identifiers are quoted
+var names = await dbContext.Query<string>($"SELECT name FROM {Sql.Id("users")}").ToArrayAsync();
 
-#### Parameter type mapping
+// SQL fragments compose and keep their parameters
+Sql filter = $"age > {minAge}";
+var adults = await dbContext.Query<User>($"SELECT * FROM users WHERE {filter}").ToArrayAsync();
 
-```csharp
-// Stored as JSON in database
-public record Document(string title, string body);
-```
-
-```csharp
-var documentTitle = "Development Process";
-var documents = await dbContext.Query<Document>(
-    $"SELECT document FROM documents WHERE document->'title'={documentTitle:jsonb}")
-    .SingleAsync();
+// Raw injection, never use with user input
+var raw = await dbContext.Query<string>($"SELECT name FROM {Sql.Inject("users")}").ToArrayAsync();
 ```
 
 #### Custom ad-hoc mapping
@@ -115,10 +125,21 @@ var documents = await dbContext.Query<Document>(
 ```csharp
 var userIds = await dbContext.Query<int>(
     $"SELECT id FROM users", dbReader => dbReader.GetInt32(0))
-    .SingleAsync();
+    .ToArrayAsync();
 ```
 
 #### Transactions
+
+```csharp
+await dbContext.Transaction(async tx =>
+{
+    var balance = await tx.QuerySingle<decimal>($"SELECT balance FROM accounts WHERE id = {id} FOR UPDATE");
+    await tx.NonQuery($"UPDATE accounts SET balance = {balance - amount} WHERE id = {id}");
+});
+```
+
+The transaction is committed when the lambda completes and rolled back if it throws. An isolation level and a
+cancellation token can be passed. For a fixed set of statements there is a shorthand that uses one round trip:
 
 ```csharp
 await dbContext.Transaction(
@@ -128,7 +149,7 @@ await dbContext.Transaction(
 
 #### Batching
 
-Currently only non queries are supported.
+Statements in a batch are sent in one round trip and succeed or fail together.
 
 ```csharp
 await dbContext.Batch(
@@ -138,80 +159,136 @@ await dbContext.Batch(
 
 #### Utils
 
-Some utils are provided for easier consumption of the async enumerable result.
-
-##### Group by
+`Query<T>` implements `IAsyncEnumerable<T>`, so the operators in `System.Linq.AsyncEnumerable` can be used.
+A few extra helpers are provided:
 
 ```csharp
 usersWithDevices // Type: IAsyncEnumerable<(User user, Device device)>
     .GroupBy(
         (u, d) => u, // Group by selector
         (u, device) => device, // Element selector
-        (u, devices) => (u, devices.ToArray()), // Result selector
-        u => u.id // Group by key selector
+        (u, devices) => (u, devices.ToArray()) // Result selector
     );
-
 ```
 
 #### Database migration
+
+Each migration runs in its own transaction. Concurrent migrators (for example several application instances
+starting at the same time) are serialized with an advisory lock.
+
 ```csharp
-public class InitialMigration : Migration {
+public class InitialMigration : Migration
+{
     public override string Id => "Initial migration";
 
-    public override ValueTask Migrate(DbContext db, CancellationToken cancellationToken) =>
-         db.NonQuery($"create table users(id integer)");                    
+    public override async ValueTask Migrate(DbContext db, CancellationToken cancellationToken) =>
+        await db.NonQuery($"create table users(id integer)").ExecuteAsync(cancellationToken);
 }
 
-var migrations = new List<Migration>()
+var migrations = new List<Migration>
 {
     new InitialMigration(),
     new FuncMigration(
-        "drop users table",
-        (db, ct) => db.NonQuery($"drop table users")
-    )
+        "add name to users",
+        async (db, ct) => await db.NonQuery($"alter table users add column name text").ExecuteAsync(ct)
+    ),
 };
-await _db.Migrate(migrations);
+await dbContext.Migrate(migrations);
 ```
 
-
 #### Cancellation support
+
 ```csharp
 await dbContext.Query<User>($"SELECT * FROM users").ToArrayAsync(cancellationToken);
 await dbContext.NonQuery($"INSERT INTO users(name) VALUES('Foo')").ExecuteAsync(cancellationToken);
 ```
 
+# Multi-tenancy with row level security
+
+PostgreSQL [row level security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) (RLS) lets the
+database enforce tenant isolation, so that a forgotten `WHERE tenant_id = ...` cannot leak data. Gnissel
+supports the common pattern where policies compare a tenant column with a session variable.
+
+**1. Create the policy** (typically in a migration):
+
+```csharp
+new FuncMigration(
+    "users tenant isolation",
+    (db, ct) => db.EnableTenantIsolationAsync("users", tenantColumn: "tenant_id", tenantColumnType: "uuid", cancellationToken: ct)
+)
+```
+
+This enables and forces RLS on the table, creates a policy restricting reads and writes to rows where
+`tenant_id` equals the session variable `app.tenant_id`, and defaults the column to the current tenant on
+insert. `RowLevelSecurity.EnableTenantIsolation(...)` returns the statements if you prefer to run them yourself.
+
+**2. Scope a context to the tenant:**
+
+```csharp
+var tenantDb = dbContext.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
+
+var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); // only this tenant's rows
+await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is set by default
+```
+
+Creating the scoped context is cheap. In ASP.NET Core, register it per request:
+
+```csharp
+services.AddSingleton(dbContext);
+services.AddScoped(sp => sp.GetRequiredService<DbContext>()
+    .WithSessionVariables(("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())));
+```
+
+Alternatively keep a single context and resolve the tenant when each statement executes:
+
+```csharp
+var tenantDb = dbContext.WithSessionVariables(() => [("app.tenant_id", tenantAccessor.TenantId.ToString())]);
+```
+
+**How it works.** With session variables configured, each statement is sent as a batch with
+`SELECT set_config('app.tenant_id', $1, true)` in front of it. The setting is local to the (implicit or
+explicit) transaction, so it cannot leak to another request through the connection pool, it works with
+PgBouncer transaction pooling, and it costs no extra round trip.
+
+**Things to get right.**
+
+- The application must connect as a role that is not a superuser, does not have `BYPASSRLS`, and preferably
+  does not own the tables. `EnableTenantIsolation` uses `FORCE ROW LEVEL SECURITY` so that owners are
+  restricted too.
+- Without the session variable the policy matches no rows and rejects all writes (fail closed).
+- Run migrations and cross-tenant jobs with a separate role/connection; `WithoutSessionVariables()` returns an
+  unscoped context.
+
 # Source Generation & Mapping
 
 ## Automatic Type Discovery
 
-Gnissel uses Roslyn source generators to automatically discover types that need mapping. The generator finds types from:
+Gnissel uses a Roslyn source generator to discover types that need mapping. The generator finds types from:
+
 - `Table<T>` property declarations
 - `.Query<T>()`, `.QuerySingle<T>()`, `.QuerySingleOrDefault<T>()` method calls
 - `.Select()` projections (including anonymous types)
-- `.ToAsyncEnumerable()` calls
-- Types marked with `[DbMap]` attribute
+- parameters in interpolated SQL
+- Types marked with the `[DbMap]` attribute
 - Types specified on the `[DbMappers]` class with `[DbMap(typeof(T))]`
 
-This means you typically don't need to manually specify which types to map - just use them in your queries!
+Types that are only used through a generic method (`Get<T>() => db.Query<T>(...)`) are not discovered; list
+them with `[DbMap(typeof(T))]` on the mappers class.
 
 ## Name Providers
 
-Name providers control how C# property names are mapped to database column names:
+Name providers control how C# names are mapped to database names:
 
-- **`DefaultDbNameProvider`**: Maps property names as-is (e.g., `UserName` → `UserName`)
-- **`SnakeCaseDbNameProvider`**: Converts PascalCase to snake_case (e.g., `UserName` → `user_name`)
+- **`DefaultDbNameProvider`**: maps names as-is (`UserName` → `UserName`, type `User` → table `Users`)
+- **`SnakeCaseDbNameProvider`**: converts PascalCase to snake_case (`UserName` → `user_name`, type `User` → table `users`)
 
 ```csharp
-// Use snake_case for PostgreSQL convention
 var mappers = new Mappers(new SnakeCaseDbNameProvider());
-
-// Or keep C# naming in database
-var mappers = new Mappers(new DefaultDbNameProvider());
 ```
 
 ### Custom Column Names
 
-Override individual property mappings with the `[DbName]` attribute:
+Override individual mappings with the `[DbName]` attribute:
 
 ```csharp
 public record User(
@@ -220,31 +297,16 @@ public record User(
 );
 ```
 
-## Explicit Type Mapping
-
-While the source generator automatically discovers types, you can explicitly mark types for mapping:
-
-```csharp
-// Mark a specific type for mapping
-[DbMap]
-public record CustomType(int Id, string Value);
-
-// Or specify types on the mappers class
-[DbMappers]
-[DbMap(typeof(CustomType))]
-public partial class Mappers;
-```
-
 ## Enum Mapping
 
-By default, enums are mapped as integers. To map enums as strings:
+By default enums are passed as-is to the database driver. To map enums as strings or integers:
 
 ```csharp
 [DbMappers(EnumMappingTechnique = MappingTechnique.AsString)]
 public partial class Mappers;
 ```
 
-For custom mapping of specific types, use the `[DbMap]` attribute:
+## Mapping a type to a single database value
 
 ```csharp
 // Map as JSONB in PostgreSQL
@@ -254,24 +316,25 @@ public record UserData(string Username, int Level);
 
 # Typed namespace
 
-The Typed namespace includes support for typed queries.
+The Typed namespace adds strongly typed inserts, updates, deletes and simple queries.
 
 ## Setup
 
-Create a custom DbContext (which may inherit from DbContext but is not required to).
-
 ```csharp
-public record User(int Id, string Name);
+public record User(int Id, string Name, int Age, DateTime? LastLogin);
 public record Device(int Id, string Name, int UserId);
 
 [DbMappers]
 public partial class Mappers;
 
-public class AppDbContext(DbOptions options) : DbContext(options)
+public class AppDbContext(DbOptions options) : DbContext(options), IDbContext<AppDbContext>
 {
-    public Table<User> Users { get; } = new Table<User>(options);
+    // Lets Transaction(...) and WithSessionVariables(...) return an AppDbContext
+    public static AppDbContext Create(DbOptions options) => new(options);
 
-    public Table<Device> Devices { get; } = new Table<Device>(options);
+    public Table<User> Users { get; } = new(options);
+
+    public Table<Device> Devices { get; } = new(options);
 }
 ```
 
@@ -289,12 +352,17 @@ var dbContext = new AppDbContext(new DbOptions(adapter, mappers));
 var allUsers = await dbContext.Users.ToArrayAsync();
 var allBobs = await dbContext.Users.Where(x => x.Name == "Bob").ToArrayAsync();
 var allNames = await dbContext.Users.Select(x => x.Name).ToArrayAsync();
-var partialDevcies = await dbContext.Devices.Select(x => new { x.Id, DeviceName = x.Name }).ToArrayAsync();
+var partialDevices = await dbContext.Devices.Select(x => new { x.Id, DeviceName = x.Name }).ToArrayAsync();
 ```
 
-#### First or default 
+Supported in predicates: comparisons, `&&`, `||`, `!`, arithmetic, `??`, null checks, string
+`StartsWith`/`EndsWith`/`Contains`, `collection.Contains(x.Column)` and any value that does not depend on the
+row (captured variables, method calls). All values are sent as parameters. Anything else throws
+`NotSupportedException`; use a SQL query instead.
 
-First queries are implemented by using LIMIT 1 in the SQL query.
+#### First or default
+
+First queries are implemented with LIMIT 1.
 
 ```csharp
 var firstUser = await dbContext.Users.First();
@@ -317,14 +385,17 @@ Supported join types are: (inner) join, left join, right join, full (outer) join
 #### Insert
 
 ```csharp
-await dbContext.Users.Insert(new User(0, "Bob"));
-await dbContext.Users.Insert(new User(1, "Alice"), new User(2, "Greta"));
+await dbContext.Users.Insert(new User(0, "Bob", 25, null));
+await dbContext.Users.Insert(new User(1, "Alice", 30, null), new User(2, "Greta", 35, null));
 ```
 
 #### Update
 
+An update must end with `Where(...)` or an explicit `WithoutWhere()`.
+
 ```csharp
 await dbContext.Users.Set(x => x.Name, "Robert").Where(x => x.Name == "Bob");
+await dbContext.Users.Set(x => x.Age, x => x.Age + 1).Where(x => x.Id == 1);
 await dbContext.Users.Set(x => x.LastLogin, null).WithoutWhere();
 ```
 
@@ -340,12 +411,12 @@ await dbContext.Users.Delete().WithoutWhere();
 ```csharp
 var userSummaryByName = await dbContext.Users
     .GroupBy(x => x.Name)
-    .Select(x => new { 
-        x.Name, 
+    .Select(x => new {
+        x.Name,
         Count = Db.Count(),
         MaxAge = Db.Max(x.Age),
         MinAge = Db.Min(x.Age),
-        MaxAge = Db.Sum(x.Age),
+        SumAge = Db.Sum(x.Age),
         AvgAge = Db.Avg(x.Age)
     }).ToArrayAsync();
 ```
@@ -353,8 +424,18 @@ var userSummaryByName = await dbContext.Users
 #### Ordering
 
 ```csharp
-var userSummaryByName = await dbContext.Users
+var users = await dbContext.Users
     .OrderBy(x => x.Name)
     .ThenByDesc(x => x.Age)
     .ToArrayAsync();
+```
+
+#### Transactions with typed tables
+
+```csharp
+await dbContext.Transaction(async tx =>
+{
+    await tx.Users.Insert(new User(3, "Dan", 40, null));
+    await tx.Devices.Insert(new Device(1, "Phone", 3));
+});
 ```

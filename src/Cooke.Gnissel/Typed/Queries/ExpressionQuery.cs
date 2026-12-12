@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 using Cooke.Gnissel.Internals;
 using Cooke.Gnissel.Queries;
 using Cooke.Gnissel.Typed.Internals;
@@ -115,12 +115,7 @@ public record ExpressionQuery(
         };
 
     public Query<T> ToQuery<T>() =>
-        new(
-            Options.RenderSql(Options.DbAdapter.Generate(this, Options)),
-            (reader, cancellationToken) =>
-                reader.ReadRows(Options.GetReader<T>(), cancellationToken),
-            Options.DbConnector
-        );
+        new(Options, Options.RenderSql(Options.DbAdapter.Generate(this, Options)), Options.GetReader<T>());
 
     public SingleQuery<T> First<T>() => new((this with { Limit = 1 }).ToQuery<T>());
 

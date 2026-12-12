@@ -14,7 +14,7 @@ public partial class DateTimeTests : IDisposable
         databaseFixture.SetOutputHelper(testOutputHelper);
         db = new TestDbContext(
             new(
-                new NpgsqlDbAdapter(databaseFixture.DataSourceBuilder.Build()),
+                new NpgsqlDbAdapter(databaseFixture.DataSource),
                 new DbMappers(new SnakeCaseDbNameProvider())
             )
         );
@@ -74,3 +74,4 @@ public partial class DateTimeTests : IDisposable
     [DbMappers]
     private partial class DbMappers;
 }
+

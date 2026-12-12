@@ -15,7 +15,7 @@ public partial class JoinTests : IDisposable
         databaseFixture.SetOutputHelper(testOutputHelper);
         db = new TestDbContext(
             new(
-                new NpgsqlDbAdapter(databaseFixture.DataSourceBuilder.Build()),
+                new NpgsqlDbAdapter(databaseFixture.DataSource),
                 new DbMappers(new SnakeCaseDbNameProvider())
             )
         );
@@ -74,7 +74,7 @@ public partial class JoinTests : IDisposable
             .Users.Join(db.Devices, (u, d) => u.Id == d.UserId)
             .ToArrayAsync();
 
-        Assert.Equal([(bob, bobsDevice), (sara, sarasDevice)], usersDevices);
+        AssertSameItems([(bob, bobsDevice), (sara, sarasDevice)], usersDevices);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public partial class JoinTests : IDisposable
             .Users.LeftJoin(db.Devices, (u, d) => u.Id == d.UserId)
             .ToArrayAsync();
 
-        Assert.Equal([(bob, bobsDevice), (sara, null)], usersDevices);
+        AssertSameItems([(bob, bobsDevice), (sara, null)], usersDevices);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public partial class JoinTests : IDisposable
             .Devices.RightJoin(db.Users, (d, u) => u.Id == d.UserId)
             .ToArrayAsync();
 
-        Assert.Equal([(bobsDevice, bob), (null, sara)], usersDevices);
+        AssertSameItems([(bobsDevice, bob), (null, sara)], usersDevices);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public partial class JoinTests : IDisposable
             .Users.FullJoin(db.Devices, (u, d) => u.Id == d.UserId)
             .ToArrayAsync();
 
-        Assert.Equal([(bob, bobsDevice), (null, aliceDevice), (sara, null)], usersDevices);
+        AssertSameItems([(bob, bobsDevice), (null, aliceDevice), (sara, null)], usersDevices);
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public partial class JoinTests : IDisposable
 
         var usersDevices = await db.Users.CrossJoin(db.Devices).ToArrayAsync();
 
-        Assert.Equal(
+        AssertSameItems(
             [(bob, bobsDevice), (bob, aliceDevice), (sara, bobsDevice), (sara, aliceDevice)],
             usersDevices
         );
@@ -164,7 +164,7 @@ public partial class JoinTests : IDisposable
             .LeftJoin(db.Devices, (u, d1, d2) => d1!.Id == d2.Id)
             .ToArrayAsync();
 
-        Assert.Equal([(bob, bobsDevice, bobsDevice), (sara, null, null)], usersDevices);
+        AssertSameItems([(bob, bobsDevice, bobsDevice), (sara, null, null)], usersDevices);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public partial class JoinTests : IDisposable
             .Where((u, d) => d.UserId == 2 || d.UserId == 1)
             .ToArrayAsync();
 
-        Assert.Equal([(bob, bobsDevice), (sara, sarasDevice)], usersDevices);
+        AssertSameItems([(bob, bobsDevice), (sara, sarasDevice)], usersDevices);
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public partial class JoinTests : IDisposable
 
         var usersDevices = await db.Users.Join(db.Users, (u1, u2) => u1.Id == u2.Id).ToArrayAsync();
 
-        Assert.Equal([(bob, bob), (sara, sara)], usersDevices);
+        AssertSameItems([(bob, bob), (sara, sara)], usersDevices);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public partial class JoinTests : IDisposable
             .Join(db.DeviceKeys, (_, d, k) => d.Id == k.DeviceId)
             .ToArrayAsync();
 
-        Assert.Equal(
+        AssertSameItems(
             [(bob, bobsDevice, bobsDeviceKey), (sara, sarasDevice, sarasDeviceKey)],
             usersDevices
         );
@@ -253,7 +253,7 @@ public partial class JoinTests : IDisposable
             .Where((u, d, k) => u.Name == "Sara")
             .ToArrayAsync();
 
-        Assert.Equal([(sara, sarasDevice, sarasDeviceKey)], usersDevices);
+        AssertSameItems([(sara, sarasDevice, sarasDeviceKey)], usersDevices);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public partial class JoinTests : IDisposable
             .Where((u) => u.Name == "Sara")
             .ToArrayAsync();
 
-        Assert.Equal([(sara, sarasDevice, sarasDeviceKey)], usersDevices);
+        AssertSameItems([(sara, sarasDevice, sarasDeviceKey)], usersDevices);
 
         var usersDevices2 = await db
             .Users.Join(db.Devices, (u, d) => u.Id == d.UserId)
@@ -287,7 +287,7 @@ public partial class JoinTests : IDisposable
             .Where((u, _) => u.Name == "Sara")
             .ToArrayAsync();
 
-        Assert.Equal([(sara, sarasDevice, sarasDeviceKey)], usersDevices2);
+        AssertSameItems([(sara, sarasDevice, sarasDeviceKey)], usersDevices2);
     }
 
     [Fact]
@@ -324,6 +324,13 @@ public partial class JoinTests : IDisposable
         Assert.Equal((bob, bobsDevice2), usersDevices);
     }
 
+    // Join results without ORDER BY have no guaranteed order: compare as sets.
+    private static void AssertSameItems<T>(IEnumerable<T> expected, IEnumerable<T> actual) =>
+        Assert.Equal(
+            expected.OrderBy(x => x?.ToString(), StringComparer.Ordinal),
+            actual.OrderBy(x => x?.ToString(), StringComparer.Ordinal)
+        );
+
     private class TestDbContext(DbOptions options) : DbContext(options)
     {
         public Table<User> Users { get; } = new(options);
@@ -342,3 +349,5 @@ public partial class JoinTests : IDisposable
     [DbMappers]
     private partial class DbMappers;
 }
+
+

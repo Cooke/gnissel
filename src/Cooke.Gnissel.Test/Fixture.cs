@@ -1,6 +1,5 @@
 #region
 
-using Extensions.Logging.NUnit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -17,14 +16,18 @@ public class Fixture
 
     private PostgreSqlContainer _postgres = null!;
 
+    /// <summary>A copy of the (superuser) connection string that can be modified without affecting other fixtures.</summary>
+    public static NpgsqlConnectionStringBuilder CreateConnectionStringBuilder() =>
+        new(DataSourceBuilder.ConnectionStringBuilder.ConnectionString);
+
     [OneTimeSetUp]
     public async Task Setup()
     {
         var services = new ServiceCollection();
-        services.AddLogging(x => x.AddProvider(new NUnitLoggerProvider()));
+        services.AddLogging(x => x.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning));
         var sp = services.BuildServiceProvider();
 
-        _postgres = new PostgreSqlBuilder().Build();
+        _postgres = new PostgreSqlBuilder("postgres:18-alpine").Build();
         await _postgres.StartAsync();
         DataSourceBuilder = new NpgsqlDataSourceBuilder(
             new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())

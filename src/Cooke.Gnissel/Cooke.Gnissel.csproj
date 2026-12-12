@@ -1,50 +1,14 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
-        <Authors>Henrik Cooke</Authors>
-        <Version>0.13.1</Version>
-        <Description>An alternative database mapper for .NET, instead of Dapper or Entity Framework.</Description>
-        <Copyright>Cooke Software Solutions AB</Copyright>
-        <PackageProjectUrl>https://github.com/Cooke/gnissel</PackageProjectUrl>
-        <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <PackageReadmeFile>README.md</PackageReadmeFile>
-        <PackageTags>ORM, SQL, database</PackageTags>
-        <Company>Cooke Software Solutions AB</Company>
-        <LangVersion>latestmajor</LangVersion>
-        <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <TargetFramework>net9.0</TargetFramework>
-        <IsPackable>true</IsPackable>
-        <RepositoryUrl>https://github.com/Cooke/gnissel</RepositoryUrl>
-        <RepositoryType>git</RepositoryType>
-        <PackageReleaseNotes>Version 0.13.1:
-- Fix nullable warnings (CS8619/CS8621) in generated readers for [DbMap] and Table&lt;T&gt; types
-- Fix [DbMap(typeof(X))] on the mappers class generating a reader/writer for the mappers class itself
-
-Version 0.13.0:
-- Runtime name providers (DefaultDbNameProvider, SnakeCaseDbNameProvider)
-- Automatic type discovery from queries and Table&lt;T&gt; declarations
-- Improved source generation with better nested object support
-- Method rename: ExecuteAsync() → ToAsyncEnumerable()
-- Breaking: Case-sensitive column matching
-- Breaking: NamingConvention attribute removed in favor of IDbNameProvider</PackageReleaseNotes>
+        <Description>A micro ORM for .NET and PostgreSQL: parameterized SQL as interpolated strings, source generated mapping, transactions, and row level security support for multi-tenant applications.</Description>
+        <PackageTags>ORM, SQL, database, micro-orm, source-generator, multi-tenant, row-level-security</PackageTags>
+        <PackageReleaseNotes>See https://github.com/Cooke/gnissel/blob/main/CHANGELOG.md</PackageReleaseNotes>
     </PropertyGroup>
 
     <ItemGroup>
-        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-            <_Parameter1>Cooke.Gnissel.Typed</_Parameter1>
-        </AssemblyAttribute>
-    </ItemGroup>
-
-    <ItemGroup>
-      <ProjectReference Include="..\Cooke.Gnissel.SourceGeneration\Cooke.Gnissel.SourceGeneration.csproj" ReferenceOutputAssembly="false" />
-      <None Include="..\Cooke.Gnissel.SourceGeneration\bin\Release\netstandard2.0\*.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" Condition="'$(Configuration)' == 'Release'"  />
-      <None Include="..\Cooke.Gnissel.SourceGeneration\bin\Debug\netstandard2.0\*.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" Condition="'$(Configuration)' == 'Debug'" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+        <ProjectReference Include="..\Cooke.Gnissel.SourceGeneration\Cooke.Gnissel.SourceGeneration.csproj" ReferenceOutputAssembly="false" />
+        <None Include="..\Cooke.Gnissel.SourceGeneration\bin\$(Configuration)\netstandard2.0\Cooke.Gnissel.SourceGeneration.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>
 
 </Project>

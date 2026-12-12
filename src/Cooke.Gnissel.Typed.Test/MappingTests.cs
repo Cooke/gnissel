@@ -13,7 +13,7 @@ public partial class MappingTests : IDisposable
     public MappingTests(DatabaseFixture databaseFixture, ITestOutputHelper testOutputHelper)
     {
         databaseFixture.SetOutputHelper(testOutputHelper);
-        _npgsqlDbAdapter = new NpgsqlDbAdapter(databaseFixture.DataSourceBuilder.Build());
+        _npgsqlDbAdapter = new NpgsqlDbAdapter(databaseFixture.DataSource);
         var db = new DbContext(_npgsqlDbAdapter, new DbMappers(new SnakeCaseDbNameProvider()));
         db.NonQuery(
                 $"""
@@ -78,3 +78,4 @@ public partial class MappingTests : IDisposable
     [DbMappers]
     private partial class DbMappers;
 }
+

@@ -30,6 +30,8 @@ public partial class Generator
                     nullableType.TypeArguments[0]
                 ) + "Nullable",
 
+                IArrayTypeSymbol arrayType => GetBaseName(arrayType.ElementType) + "Array",
+
                 INamedTypeSymbol { IsTupleType: true } tupleType => string.Join(
                     "",
                     tupleType.TypeArguments.Select(GetBaseName)
@@ -65,12 +67,18 @@ public partial class Generator
 
     private static bool IsAccessible(ITypeSymbol typeSymbol, INamedTypeSymbol mappersClass)
     {
-        return typeSymbol.DeclaredAccessibility != Accessibility.Private
+        return EffectiveAccessibility(typeSymbol) != Accessibility.Private
             || SymbolEqualityComparer.Default.Equals(
                 typeSymbol.ContainingType,
                 mappersClass.ContainingType
             );
     }
+
+    // An array has no accessibility of its own; it is as accessible as its element type
+    private static Accessibility EffectiveAccessibility(ITypeSymbol type) =>
+        type is IArrayTypeSymbol array
+            ? EffectiveAccessibility(array.ElementType)
+            : type.DeclaredAccessibility;
 
     private static ITypeSymbol AdjustNull(ITypeSymbol type)
     {
@@ -137,6 +145,13 @@ public partial class Generator
 
     private static Mapping CreateMapping(ITypeSymbol type)
     {
+        // [DbMap] on the underlying type also applies to T?; otherwise T and T? would get
+        // different mappings for the same type
+        if (type is INamedTypeSymbol { Name: "Nullable", TypeArguments.Length: 1 } nullable)
+        {
+            type = nullable.TypeArguments[0];
+        }
+
         var mapAttribute = type.GetAttributes()
             .FirstOrDefault(x => x.AttributeClass?.Name == "DbMapAttribute");
 
@@ -202,13 +217,15 @@ public partial class Generator
 
     private static bool IsNullableValueType(ITypeSymbol type) => type is { Name: "Nullable" };
 
+    // Arrays (e.g. int[] for "= ANY({ids})") are passed to the database driver as is
     private static bool IsBuildIn(ITypeSymbol type) =>
-        GetRootNamespace(type)?.StartsWith("System") == true && !type.IsTupleType;
+        type is IArrayTypeSymbol
+        || GetRootNamespace(type)?.StartsWith("System") == true && !type.IsTupleType;
 
     private static string? GetRootNamespace(ITypeSymbol typeSymbol)
     {
         var containingNamespace = typeSymbol.ContainingNamespace;
-        while (containingNamespace.ContainingNamespace is { IsGlobalNamespace: false })
+        while (containingNamespace?.ContainingNamespace is { IsGlobalNamespace: false })
         {
             containingNamespace = containingNamespace.ContainingNamespace;
         }

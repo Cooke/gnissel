@@ -1,0 +1,76 @@
+name: Dependabot auto-merge
+
+# 1. Enables auto-merge on Dependabot PRs that are low risk (test/tooling group, GitHub Actions, and
+#    patch/minor updates of runtime dependencies). Major updates of runtime dependencies wait for a human.
+#    Auto-merge only completes when the required CI check is green (configure branch protection on main:
+#    require the "build-and-test" check and enable "Allow auto-merge" in the repository settings).
+# 2. After a merged Dependabot PR that changes what is shipped (runtime group) or fixes a security advisory,
+#    a patch release is published automatically.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    if: github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@v2
+
+      - name: Enable auto-merge
+        if: >-
+          steps.metadata.outputs.dependency-group == 'test-and-tooling' ||
+          steps.metadata.outputs.dependency-group == 'actions' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+
+  classify-merged:
+    if: >-
+      github.event.action == 'closed' && github.event.pull_request.merged == true &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          alert-lookup: true
+
+      - id: decide
+        env:
+          GROUP: ${{ steps.metadata.outputs.dependency-group }}
+          GHSA: ${{ steps.metadata.outputs.ghsa-id }}
+          NAMES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          release=false
+          # Shipped dependencies, or a security fix in one of them
+          if [[ "$GROUP" == "runtime" ]]; then release=true; fi
+          if [[ -n "$GHSA" && "$NAMES" =~ (Npgsql|Microsoft\.Extensions) ]]; then release=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  auto-release:
+    needs: classify-merged
+    if: needs.classify-merged.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # Dispatching (instead of calling) keeps release.yml the entry workflow, which is what the NuGet
+      # trusted publishing policy and the "nuget" environment protection rules are bound to.
+      - name: Start patch release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main

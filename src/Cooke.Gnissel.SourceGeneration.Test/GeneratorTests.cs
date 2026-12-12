@@ -1,0 +1,336 @@
+using System.Collections.Immutable;
+using Cooke.Gnissel;
+using Cooke.Gnissel.Npgsql;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Cooke.Gnissel.SourceGeneration.Test;
+
+public class GeneratorTests
+{
+    private const string Prelude = """
+        using System;
+        using Cooke.Gnissel;
+        using Cooke.Gnissel.Typed;
+
+        """;
+
+    [Fact]
+    public void GeneratesReadersAndWritersForTableTypes()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public record User(int Id, string Name, int? Age);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<User> Users { get; } = new(options);
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.User"));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.User"));
+    }
+
+    [Fact]
+    public void GeneratesReadersForQueryCallTypes()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public record User(int Id, string Name);
+                public record Device(string Name, string? Model);
+
+                public static class Usage
+                {
+                    public static void Run(DbContext db)
+                    {
+                        db.Query<User>($"SELECT * FROM users");
+                        db.Query<(User, Device?)>($"SELECT * FROM users");
+                        db.QuerySingle<int>($"SELECT count(*) FROM users");
+                    }
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.User."));
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.UserDevice"));
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.Int32"));
+    }
+
+    [Fact]
+    public void GeneratesReaderForDbMapAttributeType()
+    {
+        var result = Run(
+            Prelude
+                + """
+                [DbMappers]
+                [DbMap(typeof(TimeSpan))]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.TimeSpan"));
+    }
+
+    [Theory]
+    [InlineData("MappingTechnique.AsString", "value?.ToString()")]
+    [InlineData("MappingTechnique.AsInteger", "(int?)value")]
+    public void NullableEnumWriterWritesNull(string technique, string expected)
+    {
+        var result = Run(
+            Prelude
+                + $$"""
+                public enum Role { Admin, User }
+
+                public record Account(int Id, Role Role, Role? PreviousRole);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<Account> Accounts { get; } = new(options);
+                }
+
+                [DbMappers(EnumMappingTechnique = {{technique}})]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        var roleWriter = result.Sources.Single(x => x.HintName.Contains("WriteMappers.Role"));
+        Assert.Contains(expected, roleWriter.Text);
+    }
+
+    [Fact]
+    public void GeneratesAnonymousReaderForTypedSelect()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public record User(int Id, string Name, int Age);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<User> Users { get; } = new(options);
+                }
+
+                public static class Usage
+                {
+                    public static object Run(AppDbContext db) => db.Users.Select(x => new { x.Name, x.Age });
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("Anonymous"));
+    }
+
+    [Fact]
+    public void NullableEnumColumnWithDefaultMappingCompiles()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public enum Role { Admin, User }
+
+                public record Account(int Id, Role Role, Role? PreviousRole);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<Account> Accounts { get; } = new(options);
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+    }
+
+    [Fact]
+    public void EnumWithDbMapUsedDirectlyAndAsNullableMemberCompiles()
+    {
+        var result = Run(
+            Prelude
+                + """
+                [DbMap(Technique = MappingTechnique.AsString)]
+                public enum Role { Admin, User }
+
+                public record Account(int Id, Role? Role);
+
+                public static class Usage
+                {
+                    public static void Run(DbContext db)
+                    {
+                        db.Query<Role>($"SELECT role FROM accounts");
+                        db.Query<Account>($"SELECT * FROM accounts");
+                    }
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+    }
+
+    [Fact]
+    public void AnonymousSelectWithOtherwiseUnusedMemberTypeCompiles()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public record Item(int Id, string Name);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<Item> Items { get; } = new(options);
+                }
+
+                public static class Usage
+                {
+                    public static object Run(AppDbContext db) =>
+                        db.Items.Select(x => new { x.Name, Half = x.Id / 2.0 });
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+    }
+
+    [Fact]
+    public void ArrayParameterCompiles()
+    {
+        var result = Run(
+            Prelude
+                + """
+                public static class Usage
+                {
+                    public static void Run(DbContext db, int[] ids, string[] names)
+                    {
+                        db.Query<int>($"SELECT id FROM users WHERE id = ANY({ids}) OR name = ANY({names})");
+                    }
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Int32Array"));
+    }
+
+    [Fact]
+    public void GeneratesNothingWithoutMappersClass()
+    {
+        var result = Run(Prelude + "public record User(int Id);");
+
+        AssertNoErrors(result);
+        Assert.Empty(result.Sources);
+    }
+
+    [Fact]
+    public void OutputIsDeterministic()
+    {
+        const string source =
+            Prelude
+            + """
+                public record User(int Id, string Name);
+                public record Device(string Name);
+
+                public class AppDbContext(DbOptions options) : DbContext(options)
+                {
+                    public Table<User> Users { get; } = new(options);
+                    public Table<Device> Devices { get; } = new(options);
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """;
+
+        var first = Run(source);
+        var second = Run(source);
+
+        Assert.Equal(first.Sources.Select(x => x.HintName), second.Sources.Select(x => x.HintName));
+        Assert.Equal(first.Sources.Select(x => x.Text), second.Sources.Select(x => x.Text));
+    }
+
+    private static void AssertNoErrors(RunResult result)
+    {
+        // A crashing generator is reported as warning CS8785
+        Assert.Empty(result.GeneratorDiagnostics.Where(x => x.Severity >= DiagnosticSeverity.Warning));
+        Assert.Empty(result.CompilationDiagnostics.Where(x => x.Severity == DiagnosticSeverity.Error));
+    }
+
+    private static RunResult Run(string source)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var compilation = CSharpCompilation.Create(
+            "GeneratorTestAssembly",
+            [CSharpSyntaxTree.ParseText(source, parseOptions)],
+            References.Value,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new Generator().AsSourceGenerator()],
+            parseOptions: parseOptions
+        );
+        driver = driver.RunGeneratorsAndUpdateCompilation(
+            compilation,
+            out var outputCompilation,
+            out var generatorDiagnostics
+        );
+
+        var sources = driver
+            .GetRunResult()
+            .Results.SelectMany(x => x.GeneratedSources)
+            .Select(x => new GeneratedFile(x.HintName, x.SourceText.ToString()))
+            .ToImmutableArray();
+
+        return new RunResult(sources, generatorDiagnostics, outputCompilation.GetDiagnostics());
+    }
+
+    private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(() =>
+    {
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Append(typeof(DbContext).Assembly.Location)
+            .Append(typeof(NpgsqlDbAdapter).Assembly.Location)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        return [.. paths.Select(x => (MetadataReference)MetadataReference.CreateFromFile(x))];
+    });
+
+    private sealed record GeneratedFile(string HintName, string Text);
+
+    private sealed record RunResult(
+        ImmutableArray<GeneratedFile> Sources,
+        ImmutableArray<Diagnostic> GeneratorDiagnostics,
+        ImmutableArray<Diagnostic> CompilationDiagnostics
+    )
+    {
+        public IEnumerable<string> HintNames => Sources.Select(x => x.HintName);
+    }
+}

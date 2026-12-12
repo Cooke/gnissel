@@ -151,9 +151,9 @@ public partial class Generator
         ITypeSymbol type
     )
     {
-        if (type.DeclaredAccessibility != Accessibility.Public)
+        if (EffectiveAccessibility(type) != Accessibility.Public)
         {
-            sourceWriter.Write(AccessibilityToString(type.DeclaredAccessibility));
+            sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
             sourceWriter.Write(" ");
         }
 
@@ -170,9 +170,9 @@ public partial class Generator
         ITypeSymbol type
     )
     {
-        if (type.DeclaredAccessibility != Accessibility.Public)
+        if (EffectiveAccessibility(type) != Accessibility.Public)
         {
-            sourceWriter.Write(AccessibilityToString(type.DeclaredAccessibility));
+            sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
             sourceWriter.Write(" ");
         }
 

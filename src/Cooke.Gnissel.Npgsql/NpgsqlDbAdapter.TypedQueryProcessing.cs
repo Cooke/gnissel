@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 using Cooke.Gnissel.Typed;
 using Cooke.Gnissel.Typed.Internals;
 using Cooke.Gnissel.Typed.Queries;
@@ -92,7 +92,7 @@ public partial class NpgsqlDbAdapter
                     RenderExpression(
                         expressionSetter.Value,
                         sql,
-                        new RenderOptions { ConstantsAsParameters = true, DbOptions = dbOptions }
+                        new RenderOptions { DbOptions = dbOptions }
                     );
                     break;
                 case ValueSetter valueSetter:
@@ -155,7 +155,7 @@ public partial class NpgsqlDbAdapter
         }
         else
         {
-            RenderExpression(selector, sql, options with { });
+            RenderExpression(selector, sql, options);
         }
 
         sql.AppendLiteral(" FROM ");
@@ -242,7 +242,7 @@ public partial class NpgsqlDbAdapter
         if (query.Limit != null)
         {
             sql.AppendLiteral(" LIMIT ");
-            sql.AppendLiteral(query.Limit.Value.ToString());
+            sql.AppendLiteral(query.Limit.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         return sql;
@@ -272,221 +272,4 @@ public partial class NpgsqlDbAdapter
             sql.AppendIdentifier(parameterColumnName);
         }
     }
-
-    private record RenderOptions
-    {
-        public bool ConstantsAsParameters { get; init; }
-
-        public bool QualifyColumns { get; init; }
-
-        public required DbOptions DbOptions { get; init; }
-    }
-
-    private void RenderExpression(Expression expression, Sql sql, RenderOptions options)
-    {
-        switch (expression)
-        {
-            case BinaryExpression binaryExpression:
-                var (left, right) = Coercion(binaryExpression.Left, binaryExpression.Right);
-                RenderExpression(left, sql, options);
-                sql.AppendLiteral(" ");
-                sql.AppendLiteral(RenderBinaryOperator(binaryExpression.NodeType));
-                sql.AppendLiteral(" ");
-                RenderExpression(right, sql, options);
-                return;
-
-            case ConstantExpression constExp:
-                if (
-                    options.ConstantsAsParameters
-                    || constExp.Value is not (string or int or float or double or long or bool)
-                )
-                {
-                    sql.AppendParameter(constExp.Type, constExp.Value);
-                }
-                else
-                {
-                    sql.AppendLiteralValue(constExp.Value);
-                }
-                return;
-
-            case MethodCallExpression methodCallExpression:
-                if (methodCallExpression.Method.DeclaringType == typeof(Db))
-                {
-                    sql.AppendLiteral(methodCallExpression.Method.Name.ToUpperInvariant());
-                    sql.AppendLiteral("(");
-                    if (methodCallExpression.Arguments.Count > 0)
-                    {
-                        RenderExpression(methodCallExpression.Arguments.Single(), sql, options);
-                    }
-                    else
-                    {
-                        sql.AppendLiteral("*");
-                    }
-                    sql.AppendLiteral(")");
-                }
-                else if (TryEvaluateExpression(methodCallExpression, out var value))
-                {
-                    sql.AppendParameter(methodCallExpression.Type, value);
-                }
-                else
-                {
-                    throw new NotSupportedException(
-                        $"Method {methodCallExpression.Method.Name} not supported"
-                    );
-                }
-                return;
-
-            case MemberExpression { Expression: TableExpression tableExpression } memberExpression:
-                var source = tableExpression.TableSource;
-                var column = source.Table.Columns.First(x =>
-                    x.MemberChain.SequenceEqual([memberExpression.Member])
-                );
-                if (options.QualifyColumns)
-                {
-                    sql.AppendIdentifier(source.AliasOrName);
-                    sql.AppendLiteral(".");
-                }
-
-                sql.AppendIdentifier(column.Name);
-                return;
-
-            case NewExpression newExpression:
-
-                var newTypeReader = options.DbOptions.GetReader(newExpression.Type);
-                if (newTypeReader.ReadDescriptors.Length < newExpression.Arguments.Count)
-                {
-                    throw new InvalidOperationException(
-                        $"The reader for {newExpression.Type} cannot be used together with the constructor with {newExpression.Arguments.Count} arguments."
-                    );
-                }
-
-                for (var index = 0; index < newExpression.Arguments.Count; index++)
-                {
-                    var arg = newExpression.Arguments[index];
-                    if (index > 0)
-                    {
-                        sql.AppendLiteral(", ");
-                    }
-
-                    RenderExpression(arg, sql, options);
-                    sql.AppendLiteral(" AS ");
-
-                    var asName = newTypeReader.ReadDescriptors[index] switch
-                    {
-                        NameReadDescriptor nameReadDescriptor => nameReadDescriptor.Name,
-                        NextOrdinalReadDescriptor nextOrdinalReadDescriptor => "Value",
-                        _ => throw new ArgumentOutOfRangeException(),
-                    };
-
-                    sql.AppendIdentifier(asName);
-                }
-
-                return;
-
-            case MemberExpression memberExpression:
-            {
-                if (TryEvaluateExpression(memberExpression, out var value))
-                {
-                    sql.AppendParameter(memberExpression.Type, value);
-                }
-                else
-                {
-                    throw new NotSupportedException(
-                        $"Member expression with member {memberExpression.Member.Name} not supported"
-                    );
-                }
-
-                return;
-            }
-
-            case UnaryExpression
-            {
-                NodeType: ExpressionType.Convert,
-                Operand.Type.IsEnum: true
-            } convertEnumExpression:
-                RenderExpression(convertEnumExpression.Operand, sql, options);
-                return;
-
-            case UnaryExpression { NodeType: ExpressionType.Convert } convertExpression:
-                RenderExpression(convertExpression.Operand, sql, options);
-                return;
-
-            default:
-                throw new NotSupportedException(
-                    $"Expression of type {expression.NodeType} not supported"
-                );
-        }
-    }
-
-    private (Expression left, Expression right) Coercion(Expression left, Expression right)
-    {
-        var (left1, right1) = CoerceInner(left, right);
-        var (right2, left2) = CoerceInner(right1, left1);
-        return (left2, right2);
-
-        static (Expression operand1, Expression operand2) CoerceInner(
-            Expression operand1,
-            Expression operand2
-        )
-        {
-            if (
-                operand1
-                    is UnaryExpression
-                    {
-                        NodeType: ExpressionType.Convert,
-                        Operand: { Type.IsEnum: true } operand1Value
-                    }
-                && operand2
-                    is ConstantExpression { Type.IsPrimitive: true, Value: { } operand2Value }
-            )
-            {
-                return (
-                    operand1Value,
-                    Expression.Constant(Enum.ToObject(operand1Value.Type, operand2Value))
-                );
-            }
-
-            return (operand1, operand2);
-        }
-    }
-
-    // TODO remove this dynamic code
-    private static bool TryEvaluateExpression(Expression methodCallExpression, out object? result)
-    {
-        try
-        {
-            var lambda = Expression.Lambda(methodCallExpression);
-            var compiled = lambda.Compile();
-            result = compiled.DynamicInvoke();
-            return true;
-        }
-        catch
-        {
-            result = null;
-            return false;
-        }
-    }
-
-    private static string RenderBinaryOperator(ExpressionType expressionType) =>
-        expressionType switch
-        {
-            ExpressionType.Equal => "=",
-            ExpressionType.GreaterThan => ">",
-            ExpressionType.GreaterThanOrEqual => ">=",
-            ExpressionType.LessThan => "<",
-            ExpressionType.LessThanOrEqual => "<=",
-            ExpressionType.Multiply => "*",
-            ExpressionType.NotEqual => "<>",
-            ExpressionType.Or => "OR",
-            ExpressionType.OrElse => "OR",
-            ExpressionType.Subtract => "-",
-            ExpressionType.Add => "+",
-            ExpressionType.And => "AND",
-            ExpressionType.AndAlso => "AND",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(expressionType),
-                expressionType,
-                null
-            ),
-        };
 }

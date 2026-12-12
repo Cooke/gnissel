@@ -1,6 +1,7 @@
 ﻿using System.Data.Common;
+using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
+using Npgsql;
 
 namespace Cooke.Gnissel.Npgsql;
 
@@ -8,106 +9,169 @@ public partial class NpgsqlDbAdapter
 {
     public RenderedSql RenderSql(Sql sql, DbOptions options)
     {
+        var fragments = sql.Fragments;
         var estimatedQueryLength = 0;
         var numParameters = 0;
-        foreach (var x in sql.Fragments)
-            switch (x)
+        for (var i = 0; i < fragments.Count; i++)
+        {
+            switch (fragments[i])
             {
                 case Sql.Literal { Value: var s }:
                     estimatedQueryLength += s.Length;
                     break;
-                case Sql.Parameter:
+                case Sql.Parameter or Sql.DbParameterContainer:
                     estimatedQueryLength += 4;
                     numParameters++;
                     break;
                 case Sql.Identifier { Value: var s }:
                     estimatedQueryLength += s.Length + 2;
                     break;
-                case Sql.LiteralValue:
-                    estimatedQueryLength += 20;
-                    break;
-                default:
-                    estimatedQueryLength += 0;
-                    break;
             }
+        }
 
         var sb = new StringBuilder(estimatedQueryLength);
-
-        var parameterWriter = new ListParameterWriter(options, numParameters);
-        var mappingParameterWriter = new MappingParameterWriter(parameterWriter, options);
-        foreach (var fragment in sql.Fragments)
+        var parameterWriter = new ParameterWriter(options, numParameters);
+        for (var i = 0; i < fragments.Count; i++)
         {
-            switch (fragment)
+            switch (fragments[i])
             {
                 case Sql.Literal { Value: var s }:
                     sb.Append(s);
                     break;
 
                 case Sql.Parameter p:
-                    sb.Append('$');
-                    sb.Append(parameterWriter.Parameters.Count + 1);
-                    p.WriteParameter(mappingParameterWriter);
+                    AppendPlaceholder(sb, parameterWriter.Parameters.Count + 1);
+                    p.WriteParameter(parameterWriter);
                     break;
 
                 case Sql.Identifier { Value: var identifier }:
-                    sb.Append(EscapeIdentifierIfNeeded(identifier));
-                    break;
-
-                case Sql.LiteralValue { Value: var value }:
-                    sb.Append(FormatLiteralValue(value, options));
+                    AppendIdentifier(sb, identifier);
                     break;
 
                 case Sql.DbParameterContainer p:
-                    sb.Append('$');
-                    sb.Append(parameterWriter.Parameters.Count + 1);
+                    AppendPlaceholder(sb, parameterWriter.Parameters.Count + 1);
                     parameterWriter.Parameters.Add(p.Value);
                     break;
+
+                default:
+                    throw new NotSupportedException(
+                        $"SQL fragment of type {fragments[i].GetType()} is not supported"
+                    );
             }
         }
 
         return new RenderedSql(sb.ToString(), parameterWriter.Parameters.ToArray());
     }
 
-    private static string FormatLiteralValue(object? value, DbOptions dbOptions)
+    public RenderedSql RenderSessionVariables(IReadOnlyList<SessionVariable> variables)
     {
-        if (value is null)
+        // set_config(name, value, is_local: true) only lasts for the current transaction, so the setting can
+        // never leak to another user of a pooled connection (also safe with PgBouncer transaction pooling).
+        var sb = new StringBuilder("SELECT ", 8 + variables.Count * 28);
+        var parameters = new DbParameter[variables.Count * 2];
+        for (var i = 0; i < variables.Count; i++)
         {
-            return "NULL";
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append("set_config(");
+            AppendPlaceholder(sb, i * 2 + 1);
+            sb.Append(", ");
+            AppendPlaceholder(sb, i * 2 + 2);
+            sb.Append(", true)");
+            parameters[i * 2] = new NpgsqlParameter<string> { TypedValue = variables[i].Name };
+            parameters[i * 2 + 1] = new NpgsqlParameter<string> { TypedValue = variables[i].Value };
         }
 
-        return FormatLiteralValue(value);
+        return new RenderedSql(sb.ToString(), parameters);
     }
 
-    private static string FormatLiteralValue(object? value) =>
-        value switch
-        {
-            null => "NULL",
-            string str => FormatString(str),
-            _ => value.ToString(),
-        } ?? throw new InvalidOperationException();
-
-    private static string FormatString(string strValue) => $"'{strValue}'";
-
-    private static string EscapeIdentifierIfNeeded(string identifier) =>
-        Regex.IsMatch(identifier, @"[^a-z0-9_]")
-            ? $"\"{identifier.Replace("\"", "\"\"")}\""
-            : identifier;
-
-    private class ListParameterWriter(DbOptions options, int numParameters) : IParameterWriter
+    private static void AppendPlaceholder(StringBuilder sb, int position)
     {
+        sb.Append('$');
+        sb.Append(position.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // Identifiers are always quoted: this handles reserved words (user, order), upper case and special characters.
+    private static void AppendIdentifier(StringBuilder sb, string identifier)
+    {
+        if (identifier.Contains('\0'))
+        {
+            throw new ArgumentException("Identifiers must not contain null characters.");
+        }
+
+        sb.Append('"');
+        if (identifier.Contains('"'))
+        {
+            sb.Append(identifier.Replace("\"", "\"\""));
+        }
+        else
+        {
+            sb.Append(identifier);
+        }
+
+        sb.Append('"');
+    }
+
+    private static bool IsDirectParameterType(Type type) =>
+        type == typeof(string)
+        || type == typeof(int)
+        || type == typeof(long)
+        || type == typeof(bool)
+        || type == typeof(Guid)
+        || type == typeof(short)
+        || type == typeof(double)
+        || type == typeof(float)
+        || type == typeof(decimal)
+        || type == typeof(byte);
+
+    private sealed class ParameterWriter(DbOptions options, int numParameters)
+        : IParameterWriter,
+            ISqlParameterWriter
+    {
+        private string? _dbTypeOverride;
+
         public List<DbParameter> Parameters { get; } = new(numParameters);
 
-        public void Write<T>(T value, string? dbType = null) =>
-            Parameters.Add(options.CreateParameter(value, dbType));
-    }
+        // Called by object writers (generated code) for each database value
+        void IParameterWriter.Write<T>(T value, string? dbType) =>
+            Parameters.Add(options.CreateParameter(value, _dbTypeOverride ?? dbType));
 
-    private class MappingParameterWriter(IParameterWriter parameterWriter, DbOptions dbOptions)
-        : ISqlParameterWriter
-    {
-        public void Write<T>(T value, string? dbType = null) =>
-            dbOptions.GetWriter<T>().Write(value, parameterWriter);
+        // Called for each parameter fragment: {value} or {value:dbType}
+        void ISqlParameterWriter.Write<T>(T value, string? dbType)
+        {
+            _dbTypeOverride = dbType;
+            try
+            {
+                options.GetWriter<T>().Write(value, this);
+            }
+            finally
+            {
+                _dbTypeOverride = null;
+            }
+        }
 
-        public void Write(Type type, object? value, string? dbType = null) =>
-            dbOptions.GetWriter(type).Write(value, parameterWriter);
+        void ISqlParameterWriter.Write(Type type, object? value, string? dbType)
+        {
+            if (IsDirectParameterType(Nullable.GetUnderlyingType(type) ?? type))
+            {
+                Parameters.Add(
+                    new NpgsqlParameter { Value = value ?? DBNull.Value, DataTypeName = dbType }
+                );
+                return;
+            }
+
+            _dbTypeOverride = dbType;
+            try
+            {
+                options.GetWriter(type).Write(value, this);
+            }
+            finally
+            {
+                _dbTypeOverride = null;
+            }
+        }
     }
 }

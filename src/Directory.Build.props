@@ -1,0 +1,42 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GnisselVersion>0.14.0</GnisselVersion>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <!-- Known vulnerable dependencies break CI builds (warnings locally) -->
+    <WarningsAsErrors Condition="'$(GITHUB_ACTIONS)' == 'true'">$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Shared NuGet metadata for the published packages -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Cooke.Gnissel' Or '$(MSBuildProjectName)' == 'Cooke.Gnissel.Npgsql'">
+    <IsPackable>true</IsPackable>
+    <Version>$(GnisselVersion)</Version>
+    <Authors>Henrik Cooke</Authors>
+    <Company>Cooke Software Solutions AB</Company>
+    <Copyright>Cooke Software Solutions AB</Copyright>
+    <PackageProjectUrl>https://github.com/Cooke/gnissel</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Cooke/gnissel</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591: not every public member is documented yet -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <!-- Usage guide for AI coding agents, shipped inside the package -->
+    <None Include="$(MSBuildThisFileDirectory)..\docs\AGENTS.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+</Project>

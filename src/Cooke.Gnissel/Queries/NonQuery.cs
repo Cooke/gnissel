@@ -1,19 +1,18 @@
 using System.Runtime.CompilerServices;
-using Cooke.Gnissel.Services;
+using Cooke.Gnissel.Internals;
 
 namespace Cooke.Gnissel.Queries;
 
-public class NonQuery(IDbConnector dbConnector, RenderedSql renderedSql) : INonQuery
+/// <summary>
+/// A lazily executed statement that returns the number of affected rows. Nothing is sent to the database
+/// until the statement is awaited or <see cref="ExecuteAsync"/> is called.
+/// </summary>
+public class NonQuery(DbOptions options, RenderedSql renderedSql) : INonQuery
 {
     public RenderedSql RenderedSql => renderedSql;
 
     public ValueTaskAwaiter<int> GetAwaiter() => ExecuteAsync().GetAwaiter();
 
-    public async ValueTask<int> ExecuteAsync(CancellationToken cancellationToken = default)
-    {
-        await using var cmd = dbConnector.CreateCommand();
-        cmd.CommandText = renderedSql.CommandText;
-        cmd.Parameters.AddRange(renderedSql.Parameters);
-        return await cmd.ExecuteNonQueryAsync(cancellationToken);
-    }
+    public ValueTask<int> ExecuteAsync(CancellationToken cancellationToken = default) =>
+        DbExecutor.ExecuteNonQueryAsync(options, renderedSql, cancellationToken);
 }

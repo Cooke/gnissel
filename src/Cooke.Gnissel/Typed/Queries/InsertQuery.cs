@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Cooke.Gnissel.Queries;
 
@@ -33,11 +33,17 @@ public class InsertQuery<T>(
         return ExecuteAsync().GetAwaiter();
     }
 
+    /// <summary>Executes the insert. Inserting zero rows is a no-op that returns 0.</summary>
     public ValueTask<int> ExecuteAsync(CancellationToken cancellationToken = default) =>
-        new NonQuery(
-            options.DbConnector,
-            options.RenderSql(options.DbAdapter.Generate(this))
-        ).ExecuteAsync(cancellationToken);
+        Rows.Count == 0
+            ? new ValueTask<int>(0)
+            : new NonQuery(options, RenderedSql).ExecuteAsync(cancellationToken);
 
-    public RenderedSql RenderedSql => options.RenderSql(options.DbAdapter.Generate(this));
+    public RenderedSql RenderedSql =>
+        Rows.Count == 0
+            ? throw new InvalidOperationException(
+                $"An insert into {Table.Name} without rows cannot be rendered as SQL. "
+                    + "Leave it out of the batch/transaction when there is nothing to insert."
+            )
+            : options.RenderSql(options.DbAdapter.Generate(this));
 }

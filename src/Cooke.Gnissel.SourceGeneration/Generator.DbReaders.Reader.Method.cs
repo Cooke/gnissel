@@ -26,10 +26,21 @@ public partial class Generator
         {
             sourceWriter.Write("return ");
             sourceWriter.Write(GetNullableReaderPropertyName(type));
-            sourceWriter.Write(
-                ".Read(reader, ordinalReader) ?? throw new InvalidOperationException(\"Expected non-null value\");"
+            sourceWriter.Write(".Read(reader, ordinalReader) ?? ");
+            // A tuple whose elements are all nullable is read as null when every column is NULL;
+            // for the non-nullable tuple that is a valid value with all elements null.
+            var allElementsNullable =
+                type is INamedTypeSymbol { IsTupleType: true } tupleType
+                && tupleType.TupleElements.All(e =>
+                    IsNullableValueType(e.Type)
+                    || e.Type
+                        is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated }
+                );
+            sourceWriter.WriteLine(
+                allElementsNullable
+                    ? "default;"
+                    : "throw new InvalidOperationException(\"Expected non-null value\");"
             );
-            sourceWriter.WriteLine(";");
         }
         else
         {

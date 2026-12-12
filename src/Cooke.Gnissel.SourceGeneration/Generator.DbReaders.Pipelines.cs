@@ -93,6 +93,13 @@ public partial class Generator
                                 return null;
                             }
 
+                            // The anonymous type itself is handled by the anonymous pipeline, but the
+                            // types of its members need regular readers
+                            if (typeArguments[0].IsAnonymousType)
+                            {
+                                return typeArguments[0];
+                            }
+
                             if (
                                 context
                                     .SemanticModel.GetTypeInfo(
@@ -115,8 +122,7 @@ public partial class Generator
                                 return null;
                             }
 
-                            var typeArg = typeArguments[0];
-                            return typeArg.IsAnonymousType ? null : typeArg;
+                            return typeArguments[0];
                         }
 
                         case PropertyDeclarationSyntax
@@ -177,6 +183,7 @@ public partial class Generator
                             .Concat(mappersClass.MappingsByAttributes)
                             .Where(m => IsAccessibleDeep(m, mappersClass))
                             .SelectMany(FindAllMappings)
+                            .Where(m => !m.Type.IsAnonymousType)
                             .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
                             .ToArray()
                     );

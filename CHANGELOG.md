@@ -1,0 +1,60 @@
+# Changelog
+
+## 0.14.0
+
+### Added
+
+- **Row level security support.** `DbOptions.WithSessionVariables(...)` / `db.WithSessionVariables(...)` set
+  session variables transaction-locally in front of every statement, in the same round trip.
+  `RowLevelSecurity.EnableTenantIsolation(...)` / `db.EnableTenantIsolationAsync(...)` (Npgsql package) create
+  the tenant isolation policy.
+- **Transactions with a callback:** `db.Transaction(async tx => { ... })` with read and write support,
+  isolation level, cancellation and nested transactions joining the outer one.
+- `IDbContext<TSelf>`: implement on derived contexts so that `Transaction` and `WithSessionVariables` return
+  the derived type.
+- `Sql` values compose: interpolating a `Sql` (or `Sql.Id(...)`) into another SQL string keeps its parameters.
+- Typed queries: `!`, `??`, `/`, `%`, `HasValue`/`Value`, string `StartsWith`/`EndsWith`/`Contains`,
+  `collection.Contains(column)`, nested member columns, enum comparison with captured variables.
+- `Query<T>` instance methods `ToArrayAsync`, `ToListAsync`, `ToHashSetAsync`, `ToDictionaryAsync`.
+- XML documentation and an agent usage guide (`AGENTS.md`) are shipped in the package.
+- Migrations take an advisory lock and can be started concurrently from several application instances.
+
+### Fixed (security and correctness)
+
+- Typed queries rendered binary expressions without parentheses, so `(a || b) && c` and chained `Where` calls
+  containing `||` produced wrong results (possible cross-tenant data exposure).
+- `UpdateQuery.Set(...)` and `UpdateQuery.Where(...)` dropped an existing condition, which could update every row.
+- String constants in typed queries were inlined without escaping (SQL injection for constants built at
+  runtime, broken SQL for values containing `'`). All values are now parameters.
+- Numeric constants in typed queries were formatted with the current culture.
+- `== null` / `!= null` in typed queries now render `IS NULL` / `IS NOT NULL`.
+- The `{value:dbType}` format specifier was ignored.
+- Identifiers are always quoted (reserved words such as `user` and `order` work as table names).
+- A query, non query or insert object can be executed more than once (parameters were bound to the first command).
+- Nullable enums mapped as string/integer wrote an empty string / threw for null.
+- `Batch`, `Transaction` and `Migrate` honour cancellation tokens; awaits use `ConfigureAwait(false)`.
+- A failing or concurrent migration could leave the history table in a bad state.
+- The same statement object can occur more than once in a batch.
+- Inserting an empty collection is a no-op instead of a syntax error.
+- `new DateTime(...)`, `new Guid(...)` etc. in a typed predicate are sent as parameters.
+- A non-nullable tuple whose elements are all nullable no longer throws when every column is NULL.
+- Source generator: array parameters (`= ANY({ids})`) crashed the generator; an enum with `[DbMap]` used both
+  directly and as a nullable member produced duplicate files; anonymous `Select` members of an otherwise
+  unused type did not get a reader.
+
+### Changed (breaking)
+
+- Targets .NET 11. Npgsql 11.
+- `Query<T>`, `NonQuery`, `SingleQuery<T>` and `SingleOrDefaultQuery<T>` constructors take `DbOptions`.
+- `IDbAdapter`: added `RenderSessionVariables`, removed `CreateBatchCommand`.
+- `FixedConnectionDbConnector` takes an optional transaction and no longer creates connections.
+- `ToListAsync`, `ToDictionaryAsync` and `ToHashSetAsync` return `ValueTask`; `Batch` returns the number of affected rows.
+- `UpdateQuery<T>.Set/Where` return `UpdateQuery<T>` (keeping the condition).
+- `Sql.AppendLiteralValue` and the `Sql.LiteralValue` fragment were removed.
+- `GeneratePackageOnBuild` is off; use `dotnet pack`.
+
+### Performance
+
+- One async state machine per query instead of three; direct materialization for `ToArrayAsync`/`ToListAsync`/`QuerySingle`.
+- Reader/writer lookup uses frozen dictionaries; typed queries no longer compile expression trees per execution.
+- Smaller allocations in the `Sql` interpolated string handler.

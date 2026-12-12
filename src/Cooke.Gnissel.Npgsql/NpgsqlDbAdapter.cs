@@ -1,29 +1,29 @@
-#region
-
 using System.Data.Common;
 using Cooke.Gnissel.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
-#endregion
-
 namespace Cooke.Gnissel.Npgsql;
 
+/// <summary>
+/// PostgreSQL adapter based on Npgsql.
+/// </summary>
+/// <example>
+/// <code>
+/// var adapter = new NpgsqlDbAdapter(NpgsqlDataSource.Create(connectionString));
+/// var db = new DbContext(new DbOptions(adapter, new Mappers(new SnakeCaseDbNameProvider())));
+/// </code>
+/// </example>
 public sealed partial class NpgsqlDbAdapter(NpgsqlDataSource dataSource, ILogger? logger = null)
     : IDbAdapter
 {
-    private readonly ILogger? _logger = logger ?? new NullLogger<NpgsqlDbAdapter>();
-
-    public NpgsqlDbAdapter(NpgsqlDataSource dataSource)
-        : this(dataSource, NullLogger.Instance) { }
+    private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     public DbParameter CreateParameter<TValue>(TValue value, string? dbType) =>
         typeof(TValue) == typeof(object)
-            ? new NpgsqlParameter { Value = value, DataTypeName = dbType }
+            ? new NpgsqlParameter { Value = (object?)value ?? DBNull.Value, DataTypeName = dbType }
             : new NpgsqlParameter<TValue> { TypedValue = value, DataTypeName = dbType };
-
-    public DbBatchCommand CreateBatchCommand() => new NpgsqlBatchCommand();
 
     public DbCommand CreateCommand() => new NpgsqlCommand();
 

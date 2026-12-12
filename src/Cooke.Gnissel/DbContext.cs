@@ -1,112 +1,242 @@
-#region
-
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics.Contracts;
 using Cooke.Gnissel.Internals;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Services;
-
-#endregion
+using Cooke.Gnissel.Services.Implementations;
 
 namespace Cooke.Gnissel;
 
-public class DbContext(DbOptions dbOptions)
+/// <summary>
+/// Entry point for executing SQL. A context is thread safe and can be registered as a singleton; contexts
+/// created by <c>Transaction(...)</c> or <c>WithSessionVariables(...)</c> are cheap, short-lived copies.
+/// SQL is written as interpolated strings where every interpolated value becomes a database parameter:
+/// <c>db.Query&lt;User&gt;($"SELECT * FROM users WHERE id = {id}")</c>.
+/// </summary>
+/// <remarks>
+/// Derive from this class to add <c>Table&lt;T&gt;</c> properties, and implement
+/// <see cref="IDbContext{TSelf}"/> on the derived class so that <c>Transaction</c> and
+/// <c>WithSessionVariables</c> return the derived type.
+/// </remarks>
+public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
 {
-    private readonly IDbAdapter _dbAdapter = dbOptions.DbAdapter;
-    private readonly IDbConnector _dbConnector = dbOptions.DbConnector;
-
-    public DbContext(
-        IDbAdapter adapter,
-        IMapperProvider mapperProvider
-    )
+    public DbContext(Services.IDbAdapter adapter, IMapperProvider mapperProvider)
         : this(new DbOptions(adapter, mapperProvider)) { }
 
+    /// <summary>The options this context executes with.</summary>
+    public DbOptions Options { get; } = dbOptions;
+
+    static DbContext IDbContext<DbContext>.Create(DbOptions options) => new(options);
+
+    /// <summary>Creates a query returning any number of rows mapped to <typeparamref name="TOut"/>.</summary>
+    /// <example><code>var users = await db.Query&lt;User&gt;($"SELECT * FROM users WHERE age > {minAge}").ToArrayAsync();</code></example>
     [Pure]
     public Query<TOut> Query<TOut>(Sql sql) =>
-        dbOptions
-            .GetReader<TOut>()
-            .Let(objectReader => new Query<TOut>(
-                dbOptions.RenderSql(sql),
-                (reader, ct) => reader.ReadRows(objectReader, ct),
-                _dbConnector
-            ));
+        new(Options, Options.RenderSql(sql), Options.GetReader<TOut>());
 
+    /// <summary>Creates a query where each row is mapped by <paramref name="mapper"/>.</summary>
     [Pure]
     public Query<TOut> Query<TOut>(Sql sql, Func<DbDataReader, TOut> mapper) =>
-        new(dbOptions.RenderSql(sql), (reader, ct) => reader.ReadRows(mapper, ct), _dbConnector);
+        new(Options, Options.RenderSql(sql), mapper);
 
+    /// <summary>Creates a query that must return exactly one row. Await the returned query to execute it.</summary>
     [Pure]
-    public SingleQuery<TOut> QuerySingle<TOut>(Sql sql) =>
-        dbOptions
-            .GetReader<TOut>()
-            .Let(objectReader => new SingleQuery<TOut>(
-                dbOptions.RenderSql(sql),
-                (reader, ct) => reader.ReadRows(objectReader, ct),
-                _dbConnector
-            ));
+    public SingleQuery<TOut> QuerySingle<TOut>(Sql sql) => new(Query<TOut>(sql));
 
     [Pure]
     public SingleQuery<TOut> QuerySingle<TOut>(Sql sql, Func<DbDataReader, TOut> mapper) =>
-        new(dbOptions.RenderSql(sql), (reader, ct) => reader.ReadRows(mapper, ct), _dbConnector);
+        new(Query(sql, mapper));
 
+    /// <summary>Creates a query that returns one row or default. Await the returned query to execute it.</summary>
     [Pure]
-    public SingleOrDefaultQuery<TOut> QuerySingleOrDefault<TOut>(Sql sql) =>
-        dbOptions
-            .GetReader<TOut>()
-            .Let(objectReader => new SingleOrDefaultQuery<TOut>(
-                dbOptions.RenderSql(sql),
-                (reader, ct) => reader.ReadRows(objectReader, ct),
-                _dbConnector
-            ));
+    public SingleOrDefaultQuery<TOut> QuerySingleOrDefault<TOut>(Sql sql) => new(Query<TOut>(sql));
 
     [Pure]
     public SingleOrDefaultQuery<TOut> QuerySingleOrDefault<TOut>(
         Sql sql,
         Func<DbDataReader, TOut> mapper
-    ) => new(dbOptions.RenderSql(sql), (reader, ct) => reader.ReadRows(mapper, ct), _dbConnector);
+    ) => new(Query(sql, mapper));
 
+    /// <summary>
+    /// Creates a statement that returns the number of affected rows (INSERT, UPDATE, DELETE, DDL).
+    /// The statement is not executed until awaited.
+    /// </summary>
+    /// <example><code>await db.NonQuery($"UPDATE users SET name = {name} WHERE id = {id}");</code></example>
     [Pure]
-    public NonQuery NonQuery(Sql sql) => new(_dbConnector, dbOptions.RenderSql(sql));
+    public NonQuery NonQuery(Sql sql) => new(Options, Options.RenderSql(sql));
 
-    public ValueTask Batch(params INonQuery[] statements) =>
-        Batch((IEnumerable<INonQuery>)statements);
+    /// <summary>Executes the statements in one round trip. All statements succeed or fail together.</summary>
+    public ValueTask<int> Batch(params INonQuery[] statements) =>
+        Batch(statements, CancellationToken.None);
 
-    public async ValueTask Batch(IEnumerable<INonQuery> statements)
-    {
-        await using var batch = _dbConnector.CreateBatch();
-        foreach (var statement in statements)
-        {
-            var batchCommand = _dbAdapter.CreateBatchCommand();
-            batchCommand.CommandText = statement.RenderedSql.CommandText;
-            batchCommand.Parameters.AddRange(statement.RenderedSql.Parameters);
-            batch.BatchCommands.Add(batchCommand);
-        }
-        await batch.ExecuteNonQueryAsync();
-    }
+    /// <inheritdoc cref="Batch(INonQuery[])"/>
+    public ValueTask<int> Batch(
+        IEnumerable<INonQuery> statements,
+        CancellationToken cancellationToken = default
+    ) =>
+        DbExecutor.ExecuteBatchAsync(
+            Options,
+            Options.DbConnector.CreateBatch(),
+            statements.Select(x => x.RenderedSql),
+            cancellationToken
+        );
 
+    /// <summary>Executes the statements in one transaction and one round trip.</summary>
     public ValueTask Transaction(params INonQuery[] statements) =>
-        Transaction((IEnumerable<INonQuery>)statements);
+        Transaction(statements, CancellationToken.None);
 
-    public async ValueTask Transaction(IEnumerable<INonQuery> statements)
+    /// <inheritdoc cref="Transaction(INonQuery[])"/>
+    public async ValueTask Transaction(
+        IEnumerable<INonQuery> statements,
+        CancellationToken cancellationToken = default
+    )
     {
-        await using var connection = _dbConnector.CreateConnection();
-        await using var batch = connection.CreateBatch();
-        foreach (var statement in statements)
-        {
-            var batchCommand = _dbAdapter.CreateBatchCommand();
-            batchCommand.CommandText = statement.RenderedSql.CommandText;
-            batchCommand.Parameters.AddRange(statement.RenderedSql.Parameters);
-            batch.BatchCommands.Add(batchCommand);
-        }
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-        batch.Transaction = transaction;
-        await batch.ExecuteNonQueryAsync();
-        await transaction.CommitAsync();
+        await DbContextExtensions
+            .Transaction(
+                this,
+                async tx =>
+                {
+                    await tx.Batch(statements, cancellationToken).ConfigureAwait(false);
+                },
+                IsolationLevel.Unspecified,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
+    /// <summary>Applies the migrations that have not yet been applied, in order, one transaction each.</summary>
     public ValueTask Migrate(
         IReadOnlyList<Migration> migrations,
         CancellationToken cancellationToken = default
-    ) => _dbAdapter.Migrate(migrations, cancellationToken);
+    ) => Options.DbAdapter.Migrate(migrations, cancellationToken);
+}
+
+/// <summary>
+/// Implemented by <see cref="DbContext"/> subclasses so that the library can create scoped copies of the
+/// context (for transactions and session variables) without reflection.
+/// </summary>
+/// <example>
+/// <code>
+/// public class AppDbContext(DbOptions options) : DbContext(options), IDbContext&lt;AppDbContext&gt;
+/// {
+///     public static AppDbContext Create(DbOptions options) => new(options);
+///     public Table&lt;User&gt; Users { get; } = new(options);
+/// }
+/// </code>
+/// </example>
+public interface IDbContext<TSelf>
+    where TSelf : DbContext, IDbContext<TSelf>
+{
+    /// <summary>Creates a context of the implementing type using the given options.</summary>
+    static abstract TSelf Create(DbOptions options);
+}
+
+public static class DbContextExtensions
+{
+    /// <summary>
+    /// Runs <paramref name="action"/> in a database transaction. The context passed to the action executes
+    /// every statement on the transaction's connection; the transaction is committed when the action
+    /// completes and rolled back when it throws. Calling this on a context that is already in a transaction
+    /// joins that transaction.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// await db.Transaction(async tx =>
+    /// {
+    ///     var balance = await tx.QuerySingle&lt;decimal&gt;($"SELECT balance FROM accounts WHERE id = {id} FOR UPDATE");
+    ///     await tx.NonQuery($"UPDATE accounts SET balance = {balance - amount} WHERE id = {id}");
+    /// });
+    /// </code>
+    /// </example>
+    public static async Task<TResult> Transaction<TContext, TResult>(
+        this TContext db,
+        Func<TContext, Task<TResult>> action,
+        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        CancellationToken cancellationToken = default
+    )
+        where TContext : DbContext, IDbContext<TContext>
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        var options = db.Options;
+        if (options.DbConnector.IsInTransaction)
+        {
+            return await action(db).ConfigureAwait(false);
+        }
+
+        var connection = options.DbConnector.CreateConnection();
+        await using var _ = connection.ConfigureAwait(false);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        var transaction = await connection
+            .BeginTransactionAsync(isolationLevel, cancellationToken)
+            .ConfigureAwait(false);
+        await using var __ = transaction.ConfigureAwait(false);
+
+        var transactionContext = TContext.Create(
+            options.WithConnector(
+                new FixedConnectionDbConnector(connection, options.DbAdapter, transaction)
+            )
+        );
+        var result = await action(transactionContext).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <inheritdoc cref="Transaction{TContext,TResult}"/>
+    public static async Task Transaction<TContext>(
+        this TContext db,
+        Func<TContext, Task> action,
+        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        CancellationToken cancellationToken = default
+    )
+        where TContext : DbContext, IDbContext<TContext>
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        await db.Transaction(
+                async tx =>
+                {
+                    await action(tx).ConfigureAwait(false);
+                    return 0;
+                },
+                isolationLevel,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns a copy of the context where the given session variables are set transaction-locally in front
+    /// of every statement. This is the building block for row level security in multi-tenant applications:
+    /// create one copy per request (or register it as a scoped service).
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var tenantDb = db.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
+    /// var users = await tenantDb.Query&lt;User&gt;($"SELECT * FROM users").ToArrayAsync(); // only this tenant's rows
+    /// </code>
+    /// </example>
+    public static TContext WithSessionVariables<TContext>(
+        this TContext db,
+        params SessionVariable[] variables
+    )
+        where TContext : DbContext, IDbContext<TContext> =>
+        TContext.Create(db.Options.WithSessionVariables(variables));
+
+    /// <summary>
+    /// Returns a copy of the context where session variables are resolved by <paramref name="provider"/> each
+    /// time a statement executes (ambient tenant with a singleton context).
+    /// </summary>
+    public static TContext WithSessionVariables<TContext>(
+        this TContext db,
+        Func<IReadOnlyList<SessionVariable>> provider
+    )
+        where TContext : DbContext, IDbContext<TContext> =>
+        TContext.Create(db.Options.WithSessionVariables(provider));
+
+    /// <summary>
+    /// Returns a copy of the context without session variables, for example for cross-tenant maintenance
+    /// jobs running under a role that bypasses row level security.
+    /// </summary>
+    public static TContext WithoutSessionVariables<TContext>(this TContext db)
+        where TContext : DbContext, IDbContext<TContext> =>
+        TContext.Create(db.Options.WithoutSessionVariables());
 }

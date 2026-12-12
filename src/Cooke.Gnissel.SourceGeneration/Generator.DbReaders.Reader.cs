@@ -185,7 +185,7 @@ public partial class Generator
         ITypeSymbol type
     )
     {
-        sourceWriter.Write(AccessibilityToString(type.DeclaredAccessibility));
+        sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
         sourceWriter.Write(" ObjectReader<");
         WriteTypeNameEnsureNullable(sourceWriter, type);
         sourceWriter.Write("> ");
