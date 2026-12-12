@@ -14,7 +14,7 @@ public partial class Generator
         WritePartialMappersClassStart(mappersClass, sourceWriter, true);
 
         sourceWriter.Write("public ");
-        sourceWriter.Write(mappersClass.Symbol.Name);
+        sourceWriter.Write(mappersClass.Name);
         sourceWriter.WriteLine("() : this(new DefaultDbNameProvider()) { }");
         sourceWriter.WriteLine();
 

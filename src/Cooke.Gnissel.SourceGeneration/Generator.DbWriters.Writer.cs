@@ -36,7 +36,7 @@ public partial class Generator
     private static void GenerateWriterDescriptors(
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type
+        TypeModel type
     )
     {
         sourceWriter.Write("private ImmutableArray<WriteDescriptor> ");
@@ -45,7 +45,7 @@ public partial class Generator
         sourceWriter.Indent++;
         if (
             IsBuildIn(type)
-            || type.TypeKind == TypeKind.Enum
+            || type.IsEnum
             || IsCustomMapped(type)
             || GetMapTechnique(type) == MappingTechnique.AsIs
         )
@@ -54,11 +54,11 @@ public partial class Generator
         }
         else if (type.IsTupleType)
         {
-            var ctorParameters = GetCtorParameters(type);
+            var ctorParameters = type.CtorParameters;
             for (var i = 0; i < ctorParameters.Length; i++)
             {
                 sourceWriter.Write("..");
-                sourceWriter.Write(GetWriterPropertyName(ctorParameters[i].Parameter.Type));
+                sourceWriter.Write(GetWriterPropertyName(ctorParameters[i].Type));
                 sourceWriter.Write(".WriteDescriptors");
                 if (i < ctorParameters.Length - 1)
                 {
@@ -68,10 +68,9 @@ public partial class Generator
         }
         else
         {
-            var props = GetWriteProperties(type);
-            var ctorParameters = GetCtorParametersOrNull(type);
+            var props = type.WriteProperties;
 
-            if (props.Length == 1 && IsBuildIn(props.First().Type))
+            if (props.Length == 1 && IsBuildIn(props[0].Type))
             {
                 sourceWriter.WriteLine("new UnspecifiedColumnWriteDescriptor()");
             }
@@ -79,15 +78,7 @@ public partial class Generator
             {
                 for (int i = 0; i < props.Length; i++)
                 {
-                    var property = props[i];
-                    var parameter = ctorParameters?.FirstOrDefault(x =>
-                        x.Parameter.Name.Equals(
-                            property.Name,
-                            StringComparison.InvariantCultureIgnoreCase
-                        )
-                    );
-
-                    WriteSubWriterDescriptor(property.Type, property, parameter?.Parameter);
+                    WriteSubWriterDescriptor(props[i]);
                     if (i < props.Length - 1)
                     {
                         sourceWriter.WriteLine(",");
@@ -100,19 +91,14 @@ public partial class Generator
         sourceWriter.WriteLine("];");
         sourceWriter.WriteLine();
 
-        void WriteSubWriterDescriptor(
-            ITypeSymbol typeSymbol,
-            IPropertySymbol property,
-            IParameterSymbol? parameter
-        )
+        void WriteSubWriterDescriptor(PropertyModel property)
         {
             sourceWriter.Write("..");
-            sourceWriter.Write(GetWriterPropertyName(typeSymbol));
+            sourceWriter.Write(GetWriterPropertyName(property.Type));
             sourceWriter.Write(".WriteDescriptors.Select(d => d.WithParent(NameProvider, ");
-            var columnName = GetColumnName(mappersClass, property, parameter);
-            if (columnName != null)
+            if (property.ColumnName != null)
             {
-                sourceWriter.WriteStringOrNull(columnName);
+                sourceWriter.WriteStringOrNull(property.ColumnName);
                 sourceWriter.Write(", ");
             }
             sourceWriter.WriteStringOrNull(property.Name);
@@ -120,40 +106,17 @@ public partial class Generator
         }
     }
 
-    private static IPropertySymbol[] GetWriteProperties(ITypeSymbol type)
-    {
-        var ctorParameters = GetCtorParametersOrNull(type);
-        var props = type.GetMembers()
-            .OfType<IPropertySymbol>()
-            .Where(x =>
-                x.DeclaredAccessibility == Accessibility.Public
-                && !x.IsStatic
-                && (
-                    x
-                        is {
-                            IsReadOnly: false,
-                            SetMethod.DeclaredAccessibility: Accessibility.Public
-                        }
-                    || ctorParameters?.Any(ctorParam =>
-                        SymbolEqualityComparer.Default.Equals(ctorParam.Property, x)
-                    ) == true
-                )
-            )
-            .ToArray();
-        return props;
-    }
-
-    private static string GetCreateWriterDescriptorsName(ITypeSymbol type) =>
-        $"Create{GetTypeIdentifierName(AdjustNull(type))}Descriptors";
+    private static string GetCreateWriterDescriptorsName(TypeModel type) =>
+        $"Create{type.MappingIdentifierName}Descriptors";
 
     private static void GenerateNullableWriterProperty(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type
+        TypeModel type
     )
     {
-        if (EffectiveAccessibility(type) != Accessibility.Public)
+        if (!type.IsPublic)
         {
-            sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
+            sourceWriter.Write(type.AccessibilityText);
             sourceWriter.Write(" ");
         }
 
@@ -167,12 +130,12 @@ public partial class Generator
 
     private static void GenerateWriteMapperProperty(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type
+        TypeModel type
     )
     {
-        if (EffectiveAccessibility(type) != Accessibility.Public)
+        if (!type.IsPublic)
         {
-            sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
+            sourceWriter.Write(type.AccessibilityText);
             sourceWriter.Write(" ");
         }
 
@@ -204,18 +167,18 @@ public partial class Generator
         sourceWriter.WriteLine("}");
     }
 
-    private static string GetNullableWriterPropertyName(ITypeSymbol type) =>
+    private static string GetNullableWriterPropertyName(TypeModel type) =>
         $"{GetTypeIdentifierName(type)}NullableWriter";
 
-    private static string GetWriterPropertyName(ITypeSymbol type) =>
+    private static string GetWriterPropertyName(TypeModel type) =>
         GetWriterPropertyName(GetTypeIdentifierName(type));
 
     private static string GetWriterPropertyName(string typeIdentifierName) =>
         $"{typeIdentifierName}Writer";
 
-    private static string GetWriteMethodName(ITypeSymbol type) =>
+    private static string GetWriteMethodName(TypeModel type) =>
         $"Write{GetTypeIdentifierName(type)}";
 
-    private static string GetNullableWriteMethodName(ITypeSymbol type) =>
+    private static string GetNullableWriteMethodName(TypeModel type) =>
         $"Write{GetTypeIdentifierName(type)}Nullable";
 }

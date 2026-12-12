@@ -31,8 +31,9 @@
 
 ### Changed (source generator)
 
-- The generator produces all code for a mappers class in one cached step: an edit that does not change the
-  generated code no longer regenerates or reparses it.
+- The generator pipeline no longer carries Roslyn symbols. Discovered types are turned into value-equal models
+  in the first step, so the mappers are only generated again when a mapped type, a query's row type or the
+  mappers class actually changes, and the generator no longer keeps old compilations alive in the IDE.
 - Two `[DbMappers]` classes with the same name in different namespaces no longer collide (hint names include
   the namespace).
 

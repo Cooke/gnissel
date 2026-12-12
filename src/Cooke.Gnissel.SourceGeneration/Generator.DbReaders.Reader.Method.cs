@@ -6,7 +6,7 @@ namespace Cooke.Gnissel.SourceGeneration;
 public partial class Generator
 {
     private void GenerateReadMethod(
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter
     )
@@ -29,13 +29,7 @@ public partial class Generator
             sourceWriter.Write(".Read(reader, ordinalReader) ?? ");
             // A tuple whose elements are all nullable is read as null when every column is NULL;
             // for the non-nullable tuple that is a valid value with all elements null.
-            var allElementsNullable =
-                type is INamedTypeSymbol { IsTupleType: true } tupleType
-                && tupleType.TupleElements.All(e =>
-                    IsNullableValueType(e.Type)
-                    || e.Type
-                        is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated }
-                );
+            var allElementsNullable = type.AllTupleElementsNullable;
             sourceWriter.WriteLine(
                 allElementsNullable
                     ? "default;"
@@ -53,7 +47,7 @@ public partial class Generator
     }
 
     private static void GenerateReadMethodBody(
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter
     )
@@ -64,9 +58,7 @@ public partial class Generator
             GenerateNativeReadCall(type, sourceWriter);
             sourceWriter.WriteLine(";");
         }
-        else if (
-            type is INamedTypeSymbol { EnumUnderlyingType: not null and var underlyingEnumType }
-        )
+        else if (type.EnumUnderlyingTypeName is { } underlyingEnumType)
         {
             switch (mappersClass.EnumMappingTechnique)
             {
@@ -88,7 +80,7 @@ public partial class Generator
 
                 case MappingTechnique.AsInteger:
                     sourceWriter.Write("var val = reader.GetNullableValue<");
-                    sourceWriter.Write(underlyingEnumType.ToDisplayString());
+                    sourceWriter.Write(underlyingEnumType);
                     sourceWriter.WriteLine(">(ordinalReader.Read());");
                     sourceWriter.Write("return val is null ? null : ");
                     sourceWriter.Write("(");
@@ -102,15 +94,15 @@ public partial class Generator
         }
         else
         {
-            var ctorParameters = GetCtorParameters(type);
-            var initializeProperties = GetInitializeProperties(type, ctorParameters);
+            var ctorParameters = type.CtorParameters;
+            var initializeProperties = type.InitProperties;
 
             foreach (var parameter in ctorParameters)
             {
                 sourceWriter.Write("var ");
-                sourceWriter.Write(parameter.Parameter.Name);
+                sourceWriter.Write(parameter.Name);
                 sourceWriter.Write(" = ");
-                GenerateReadCall(parameter.Parameter.Type, sourceWriter);
+                GenerateReadCall(parameter.Type, sourceWriter);
                 sourceWriter.WriteLine(";");
             }
 
@@ -129,7 +121,7 @@ public partial class Generator
             {
                 sourceWriter.Write("if (");
                 var paramsAndProps = ctorParameters
-                    .Select(x => x.Parameter.Name)
+                    .Select(x => x.Name)
                     .Concat(initializeProperties.Select(x => x.Name))
                     .ToArray();
                 for (var i = 0; i < paramsAndProps.Length; i++)
@@ -157,14 +149,14 @@ public partial class Generator
             if (!type.IsTupleType)
             {
                 sourceWriter.Write("new ");
-                sourceWriter.Write(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                sourceWriter.Write(type.FullyQualifiedName);
             }
 
             sourceWriter.WriteLine("(");
             sourceWriter.Indent++;
             for (var i = 0; i < ctorParameters.Length; i++)
             {
-                var parameter = ctorParameters[i].Parameter;
+                var parameter = ctorParameters[i];
                 sourceWriter.Write(parameter.Name);
 
                 if (
@@ -240,11 +232,11 @@ public partial class Generator
         }
     }
 
-    private static void GenerateReadCall(ITypeSymbol type, IndentedTextWriter sourceWriter)
+    private static void GenerateReadCall(TypeModel type, IndentedTextWriter sourceWriter)
     {
-        if (type is INamedTypeSymbol { Name: "Nullable" } nullableType)
+        if (type.NullableUnderlying is { } underlying)
         {
-            sourceWriter.Write(GetNullableReaderPropertyName(nullableType.TypeArguments[0]));
+            sourceWriter.Write(GetNullableReaderPropertyName(underlying));
             sourceWriter.Write(".Read(reader, ordinalReader)");
         }
         else if (type.IsValueType)
@@ -259,7 +251,7 @@ public partial class Generator
         }
     }
 
-    private static void GenerateNativeReadCall(ITypeSymbol type, IndentedTextWriter sourceWriter)
+    private static void GenerateNativeReadCall(TypeModel type, IndentedTextWriter sourceWriter)
     {
         if (IsNullableValueType(type) || type.IsValueType)
         {
@@ -269,9 +261,7 @@ public partial class Generator
         {
             sourceWriter.Write("reader.GetValueOrNull<");
         }
-        sourceWriter.Write(
-            type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString()
-        );
+        sourceWriter.Write(type.NotAnnotatedDisplayName);
         sourceWriter.Write(">(ordinalReader.Read()");
         sourceWriter.Write(")");
     }

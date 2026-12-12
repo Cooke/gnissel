@@ -7,7 +7,7 @@ public partial class Generator
 {
     private static void WriteNullableWriteMethod(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass
     )
     {
@@ -25,7 +25,7 @@ public partial class Generator
     }
 
     private static void GenerateWriteMethod(
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter
     )
@@ -55,7 +55,7 @@ public partial class Generator
     }
 
     private static void GenerateWriteMethodBody(
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter
     )
@@ -65,17 +65,13 @@ public partial class Generator
             sourceWriter.Write("parameterWriter.Write(value");
             sourceWriter.WriteLine(");");
         }
-        else if (
-            CreateMapping(type) is { Technique: MappingTechnique.AsIs, DbDataType: var dbDataType }
-        )
+        else if (type is { Technique: MappingTechnique.AsIs, DbDataType: var dbDataType })
         {
             sourceWriter.Write("parameterWriter.Write(value");
             sourceWriter.Write(dbDataType is not null ? $", \"{dbDataType}\"" : string.Empty);
             sourceWriter.WriteLine(");");
         }
-        else if (
-            type is INamedTypeSymbol { EnumUnderlyingType: not null and var underlyingEnumType }
-        )
+        else if (type.IsEnum)
         {
             switch (mappersClass.EnumMappingTechnique)
             {
@@ -98,7 +94,7 @@ public partial class Generator
         }
         else
         {
-            var props = GetWriteProperties(type);
+            var props = type.WriteProperties;
 
             foreach (var prop in props)
             {

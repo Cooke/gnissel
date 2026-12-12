@@ -8,7 +8,7 @@ public partial class Generator
     private void GenerateReader(
         MappersClass mappersClass,
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type
+        TypeModel type
     )
     {
         WritePartialReadMappersClassStart(mappersClass, sourceWriter);
@@ -48,12 +48,12 @@ public partial class Generator
         WritePartialReadMappersClassEnd(mappersClass, sourceWriter);
     }
 
-    private static bool IsCustomMapped(ITypeSymbol type) =>
+    private static bool IsCustomMapped(TypeModel type) =>
         GetMapTechnique(type) == MappingTechnique.Custom;
 
     private static void GenerateReaderMetadata(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass
     )
     {
@@ -63,7 +63,7 @@ public partial class Generator
         sourceWriter.Indent++;
         if (
             IsBuildIn(type)
-            || type.TypeKind == TypeKind.Enum
+            || type.IsEnum
             || IsCustomMapped(type)
             || GetMapTechnique(type) == MappingTechnique.AsIs
         )
@@ -72,11 +72,11 @@ public partial class Generator
         }
         else if (type.IsTupleType)
         {
-            var ctorParameters = GetCtorParameters(type);
+            var ctorParameters = type.CtorParameters;
             for (var i = 0; i < ctorParameters.Length; i++)
             {
                 sourceWriter.Write("..");
-                sourceWriter.Write(GetReaderPropertyName(ctorParameters[i].Parameter.Type));
+                sourceWriter.Write(GetReaderPropertyName(ctorParameters[i].Type));
                 sourceWriter.Write(".ReadDescriptors");
                 if (i < ctorParameters.Length - 1)
                 {
@@ -86,15 +86,14 @@ public partial class Generator
         }
         else
         {
-            var ctorParameters = GetCtorParameters(type);
-            var initializeProperties = GetInitializeProperties(type, ctorParameters);
+            var ctorParameters = type.CtorParameters;
+            var initializeProperties = type.InitProperties;
 
             // Support "next reading" any type (not only build-in) which can be read by one read
             if (
                 initializeProperties.Length + ctorParameters.Length == 1
                 && IsBuildIn(
-                    initializeProperties.FirstOrDefault()?.Type
-                        ?? ctorParameters.First().Parameter.Type
+                    initializeProperties.FirstOrDefault()?.Type ?? ctorParameters.First().Type
                 )
             )
             {
@@ -105,14 +104,14 @@ public partial class Generator
                 var newArgs = ctorParameters
                     .Select(x => new
                     {
-                        Name = GetColumnName(mappersClass, x.Parameter, x.Property),
-                        x.Parameter.Type,
-                        Member = x.Property?.Name ?? x.Parameter.Name,
+                        Name = x.ColumnName,
+                        x.Type,
+                        Member = x.MemberName,
                     })
                     .Concat(
                         initializeProperties.Select(x => new
                         {
-                            Name = GetColumnName(mappersClass, x),
+                            Name = x.ColumnName,
                             x.Type,
                             Member = x.Name,
                         })
@@ -134,7 +133,7 @@ public partial class Generator
         sourceWriter.WriteLine("];");
         sourceWriter.WriteLine();
 
-        void WriteSubReaderDescriptor(ITypeSymbol typeSymbol, string? name, string member)
+        void WriteSubReaderDescriptor(TypeModel typeSymbol, string? name, string member)
         {
             sourceWriter.Write("..");
             sourceWriter.Write(GetReaderPropertyName(typeSymbol));
@@ -151,7 +150,7 @@ public partial class Generator
 
     private static void GenerateReaderProperty(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type,
+        TypeModel type,
         bool isRequired = false
     )
     {
@@ -182,10 +181,10 @@ public partial class Generator
 
     private static void GenerateNullableReaderProperty(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type
+        TypeModel type
     )
     {
-        sourceWriter.Write(AccessibilityToString(EffectiveAccessibility(type)));
+        sourceWriter.Write(type.AccessibilityText);
         sourceWriter.Write(" ObjectReader<");
         WriteTypeNameEnsureNullable(sourceWriter, type);
         sourceWriter.Write("> ");
@@ -196,7 +195,7 @@ public partial class Generator
 
     private static void WriteNullableReadMethod(
         IndentedTextWriter sourceWriter,
-        ITypeSymbol type,
+        TypeModel type,
         MappersClass mappersClass
     )
     {
@@ -213,58 +212,11 @@ public partial class Generator
         sourceWriter.WriteLine("}");
     }
 
-    private static string GetReadMethodName(ITypeSymbol type) =>
+    private static string GetReadMethodName(TypeModel type) =>
         $"Read{GetTypeIdentifierName(type)}";
 
-    private static string GetNullableReadMethodName(ITypeSymbol type) =>
+    private static string GetNullableReadMethodName(TypeModel type) =>
         $"Read{GetTypeIdentifierName(type)}Nullable";
-
-    private static IPropertySymbol[] GetInitializeProperties(
-        ITypeSymbol type,
-        ReadParameter[]? ctorParameters
-    ) =>
-        type.GetMembers()
-            .OfType<IPropertySymbol>()
-            .Where(x =>
-                x.SetMethod is { DeclaredAccessibility: Accessibility.Public }
-                && ctorParameters
-                    ?.Select(p => p.Parameter.Name)
-                    .Contains(x.Name, StringComparer.InvariantCultureIgnoreCase) != true
-            )
-            .ToArray();
-
-    private record MappedProperty(IPropertySymbol Property, IParameterSymbol? Parameter)
-    {
-        public IPropertySymbol Property { get; } = Property;
-
-        public IParameterSymbol? Parameter { get; } = Parameter;
-    }
-
-    private record ReadParameter(IParameterSymbol Parameter, IPropertySymbol? Property)
-    {
-        public IParameterSymbol Parameter { get; } = Parameter;
-
-        public IPropertySymbol? Property { get; } = Property;
-    }
-
-    private static ReadParameter[]? GetCtorParametersOrNull(ITypeSymbol type) =>
-        type.GetMembers(".ctor")
-            .Where(x => x.DeclaredAccessibility != Accessibility.Private)
-            .Cast<IMethodSymbol>()
-            .OrderByDescending(x => x.Parameters.Length)
-            .FirstOrDefault()
-            ?.Parameters.Select(p => new ReadParameter(
-                p,
-                type.GetMembers()
-                    .OfType<IPropertySymbol>()
-                    .FirstOrDefault(x =>
-                        x.Name.Equals(p.Name, StringComparison.InvariantCultureIgnoreCase)
-                    )
-            ))
-            .ToArray();
-
-    private static ReadParameter[] GetCtorParameters(ITypeSymbol type) =>
-        GetCtorParametersOrNull(type) ?? throw new InvalidOperationException();
 
     private static void WritePartialReadMappersClassStart(
         MappersClass mappersClass,
@@ -291,12 +243,10 @@ public partial class Generator
         IndentedTextWriter sourceWriter
     )
     {
-        var type = mapperClass.Symbol;
-        while (type != null)
+        for (var i = 0; i < mapperClass.TypeChain.Length; i++)
         {
             sourceWriter.Indent--;
             sourceWriter.WriteLine("}");
-            type = type.ContainingType;
         }
     }
 
@@ -314,8 +264,27 @@ public partial class Generator
         sourceWriter.WriteLine("using Cooke.Gnissel.Services;");
         sourceWriter.WriteLine("using Cooke.Gnissel.Services.Implementations;");
         sourceWriter.WriteLine();
-        WriteNamespace(mappersClass.Symbol.ContainingNamespace, sourceWriter);
-        WritePartialClassStart(sourceWriter, mappersClass.Symbol);
+        if (mappersClass.Namespace != null)
+        {
+            sourceWriter.Write("namespace ");
+            sourceWriter.Write(mappersClass.Namespace);
+            sourceWriter.WriteLine(";");
+            sourceWriter.WriteLine();
+        }
+
+        for (var i = 0; i < mappersClass.TypeChain.Length; i++)
+        {
+            if (i > 0)
+            {
+                sourceWriter.WriteLine(" {");
+                sourceWriter.Indent++;
+            }
+
+            sourceWriter.Write(mappersClass.TypeChain[i].AccessibilityText);
+            sourceWriter.Write(" partial class ");
+            sourceWriter.Write(mappersClass.TypeChain[i].Name);
+        }
+
         if (withPrimaryConstructor)
         {
             sourceWriter.WriteLine("(IDbNameProvider nameProvider)");
@@ -325,72 +294,14 @@ public partial class Generator
         sourceWriter.Indent++;
     }
 
-    private static void WritePartialClassStart(
-        IndentedTextWriter sourceWriter,
-        INamedTypeSymbol cls
-    )
-    {
-        if (cls.ContainingType != null)
-        {
-            WritePartialClassStart(sourceWriter, cls.ContainingType);
-            sourceWriter.WriteLine(" {");
-            sourceWriter.Indent++;
-        }
-
-        sourceWriter.Write(AccessibilityToString(cls.DeclaredAccessibility));
-        sourceWriter.Write(" partial class ");
-        sourceWriter.Write(cls.Name);
-    }
-
-    private static void WriteNamespace(INamespaceSymbol? ns, IndentedTextWriter sourceWriter)
-    {
-        if (ns == null || ns.Name == string.Empty)
-        {
-            return;
-        }
-
-        sourceWriter.Write("namespace ");
-        WriteNamespaceParts(ns);
-        sourceWriter.WriteLine(";");
-        sourceWriter.WriteLine();
-
-        void WriteNamespaceParts(INamespaceSymbol nsPart)
-        {
-            if (
-                nsPart.ContainingNamespace != null
-                && nsPart.ContainingNamespace.Name != string.Empty
-            )
-            {
-                WriteNamespaceParts(nsPart.ContainingNamespace);
-                sourceWriter.Write(".");
-            }
-
-            sourceWriter.Write(nsPart.Name);
-        }
-    }
-
-    private static string AccessibilityToString(Accessibility accessibility) =>
-        accessibility switch
-        {
-            Accessibility.Public => "public",
-            Accessibility.Internal => "internal",
-            Accessibility.Private => "private",
-            Accessibility.Protected => "protected",
-            Accessibility.ProtectedAndInternal => "protected internal",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(accessibility),
-                $"invalid value {accessibility}"
-            ),
-        };
-
-    private static string GetNullableReaderPropertyName(ITypeSymbol type) =>
+    private static string GetNullableReaderPropertyName(TypeModel type) =>
         $"{GetTypeIdentifierName(type)}NullableReader";
 
-    private static string GetReaderPropertyName(ITypeSymbol type)
+    private static string GetReaderPropertyName(TypeModel type)
     {
-        if (type is INamedTypeSymbol { Name: "Nullable" } nullableType)
+        if (type.NullableUnderlying is { } underlying)
         {
-            return $"{GetTypeIdentifierName(nullableType.TypeArguments[0])}NullableReader";
+            return $"{GetTypeIdentifierName(underlying)}NullableReader";
         }
 
         return $"{GetTypeIdentifierName(type)}Reader";

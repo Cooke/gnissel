@@ -71,8 +71,11 @@ The solution contains three main production projects and their test counterparts
    - `GnisselServiceCollectionExtensions.cs`: `AddGnissel<TContext>` (singleton, or scoped with session variables)
 
 3. **Cooke.Gnissel.SourceGeneration** - Roslyn incremental source generator
-   - `Generator.cs`: Main generator entry point. One pipeline step (`Generate`) turns the discovered symbols into a
-     `GenerationResult` (strings only, value equality) so unchanged output is cached; keep symbols out of that result
+   - `Generator.cs`: pipeline. Discovery transforms return `TypeModel`s; `Generate` turns them into a `GenerationResult`
+   - `ModelBuilder.cs`: the ONLY place that reads Roslyn symbols; builds `TypeModel` (memoized per compilation)
+   - `Models.cs`: symbol-free records with value equality (`TypeModel`, `Mapping`, `MappersClass`). Never put symbols,
+     syntax or locations into them: that breaks caching and keeps old compilations alive. Locations are joined in after
+     the generation step (`MappersClassLocation`)
    - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)
    - Discovers types needing mapping via `[DbMappers]` attribute or automatic detection
@@ -157,7 +160,8 @@ The generator will:
 - Supports enums (as string, as int, or original value)
 
 **Important Files:**
-- `Generator.DbReaders.Pipelines.cs`: Type discovery logic
+- `ModelBuilder.cs`: symbol → `TypeModel` (constructor selection, properties, attributes, recursion detection)
+- `Generator.DbReaders.Pipelines.cs` / `Generator.DbWriters.Pipelines.cs`: Type discovery (syntax predicates + transforms)
 - `Generator.DbReaders.Reader.Method.cs`: Reader method generation
 - `Generator.DbWriters.Writer.Method.cs`: Writer method generation
 
@@ -270,6 +274,7 @@ When modifying the source generator:
 3. **Testing Changes**: Run `Cooke.Gnissel.SourceGeneration.Test`; the other test projects exercise the generated code end to end
 4. **Key Classes**:
    - `Generator.cs`: Main pipeline setup
+   - `ModelBuilder.cs`: everything read from symbols
    - `Generator.DbReaders.Pipelines.cs`: Discovers types needing readers
    - `Generator.DbReaders.Reader.Method.cs`: Generates reader methods
 5. **File locks**: a running build server keeps the generator dll loaded; run `dotnet build-server shutdown` if a rebuild of the generator fails

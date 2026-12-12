@@ -46,14 +46,14 @@ public partial class Generator
     }
 
     private void GenerateAnonymousMetadata(
-        ITypeSymbol type,
+        TypeModel type,
         IndentedTextWriter sourceWriter,
         MappersClass mappersClass
     )
     {
         sourceWriter.WriteLine("[");
         sourceWriter.Indent++;
-        var props = type.GetMembers().OfType<IPropertySymbol>().ToArray();
+        var props = type.Properties;
 
         for (int i = 0; i < props.Length; i++)
         {
@@ -74,9 +74,9 @@ public partial class Generator
         sourceWriter.WriteLine("]");
     }
 
-    private void GenerateAnonymousReadMethodBody(ITypeSymbol type, IndentedTextWriter sourceWriter)
+    private void GenerateAnonymousReadMethodBody(TypeModel type, IndentedTextWriter sourceWriter)
     {
-        var props = type.GetMembers().OfType<IPropertySymbol>().ToArray();
+        var props = type.Properties;
 
         foreach (var property in props)
         {

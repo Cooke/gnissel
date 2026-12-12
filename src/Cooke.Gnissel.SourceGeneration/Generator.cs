@@ -1,5 +1,4 @@
 ﻿using System.CodeDom.Compiler;
-using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -21,28 +20,27 @@ public partial class Generator : IIncrementalGenerator
         var mappersPipeline = initContext.SyntaxProvider.ForAttributeWithMetadataName(
             "Cooke.Gnissel.DbMappersAttribute",
             (_, _) => true,
-            (context, _) =>
-                new MappersClass(
-                    (INamedTypeSymbol)context.TargetSymbol,
-                    IsPartial(context.TargetNode),
-                    context.TargetNode is TypeDeclarationSyntax declaration
-                        ? declaration.Identifier.GetLocation()
-                        : context.TargetNode.GetLocation()
-                )
+            (context, _) => CreateMappersClass(context)
         );
 
         var readTypeUses = CreateReadTypeUsesProvider(initContext);
 
         var readTypes = readTypeUses
-            // Currently indirect usage is not supported (unbound type parameters)
-            .Where(use => use.Type is not ITypeParameterSymbol)
-            .Select((use, _) => use.Type)
-            .Collect();
+            .Where(use => use.Type != null)
+            .Select((use, _) => use.Type!)
+            .Collect()
+            .Select((types, _) => new EquatableArray<TypeModel>(types));
+        var anonymousTypes = CreateAnonymousTypesProvider(initContext)
+            .Collect()
+            .Select((types, _) => new EquatableArray<TypeModel>(types));
+        var writeTypes = CreateWriteTypesProvider(initContext)
+            .Collect()
+            .Select((types, _) => new EquatableArray<TypeModel>(types));
 
         var generationPipeline = mappersPipeline
             .Combine(readTypes)
-            .Combine(CreateAnonymousTypesProvider(initContext).Collect())
-            .Combine(CreateWriteTypesProvider(initContext).Collect())
+            .Combine(anonymousTypes)
+            .Combine(writeTypes)
             .Select(
                 (input, cancellationToken) =>
                     Generate(
@@ -59,11 +57,6 @@ public partial class Generator : IIncrementalGenerator
             generationPipeline,
             static (context, result) =>
             {
-                foreach (var diagnostic in result.Diagnostics)
-                {
-                    context.ReportDiagnostic(diagnostic.ToDiagnostic());
-                }
-
                 foreach (var file in result.Files)
                 {
                     context.AddSource(file.HintName, file.Source);
@@ -71,20 +64,108 @@ public partial class Generator : IIncrementalGenerator
             }
         );
 
-        var typeParameterDiagnostics = readTypeUses
-            .Where(use => use.Type is ITypeParameterSymbol)
-            .Select(
-                (use, _) =>
-                    DiagnosticInfo.Create(
-                        Diagnostics.TypeParameterQuery,
-                        use.Location,
-                        use.Type.Name
+        // Diagnostics are reported at the mappers class. Its location is joined in here, after the
+        // generation step, so that moving the class within its file does not regenerate anything.
+        var mappersLocations = initContext
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                "Cooke.Gnissel.DbMappersAttribute",
+                (_, _) => true,
+                (context, _) =>
+                    new MappersClassLocation(
+                        ModelBuilder.GetSourceName((INamedTypeSymbol)context.TargetSymbol),
+                        LocationInfo.From(
+                            context.TargetNode is TypeDeclarationSyntax declaration
+                                ? declaration.Identifier.GetLocation()
+                                : context.TargetNode.GetLocation()
+                        )
                     )
-            );
+            )
+            .Collect();
+
+        initContext.RegisterSourceOutput(
+            generationPipeline
+                .Select((result, _) => (result.MappersSourceName, result.Diagnostics))
+                .Where(result => result.Diagnostics.Length > 0)
+                .Combine(mappersLocations),
+            static (context, input) =>
+            {
+                var location = input
+                    .Right.FirstOrDefault(x => x.SourceName == input.Left.MappersSourceName)
+                    ?.Location;
+                foreach (var diagnostic in input.Left.Diagnostics)
+                {
+                    context.ReportDiagnostic(diagnostic.ToDiagnostic(location));
+                }
+            }
+        );
+
+        // Currently indirect usage is not supported (unbound type parameters)
+        var typeParameterDiagnostics = readTypeUses
+            .Where(use => use.TypeParameterDiagnostic != null)
+            .Select((use, _) => use.TypeParameterDiagnostic!);
 
         initContext.RegisterSourceOutput(
             typeParameterDiagnostics,
             static (context, diagnostic) => context.ReportDiagnostic(diagnostic.ToDiagnostic())
+        );
+    }
+
+    private static MappersClass CreateMappersClass(GeneratorAttributeSyntaxContext context)
+    {
+        var symbol = (INamedTypeSymbol)context.TargetSymbol;
+        var compilation = context.SemanticModel.Compilation;
+
+        var enumMappingTechnique = MappingTechnique.AsIs;
+        foreach (var attribute in context.Attributes)
+        {
+            foreach (var argument in attribute.NamedArguments)
+            {
+                if (argument.Key == "EnumMappingTechnique")
+                {
+                    enumMappingTechnique = (MappingTechnique)argument.Value.Value!;
+                }
+            }
+        }
+
+        var mappingsByAttributes = symbol
+            .GetAttributes()
+            .Where(x =>
+                x.AttributeClass?.Name == "DbMapAttribute"
+                && x.ConstructorArguments.Length == 1
+                && x.ConstructorArguments[0].Value is ITypeSymbol
+            )
+            .Select(attribute =>
+                ModelBuilder.BuildMapping(
+                    (ITypeSymbol)attribute.ConstructorArguments[0].Value!,
+                    attribute,
+                    compilation
+                )
+            );
+
+        var typeChain = new List<ContainingTypeModel>();
+        for (var type = symbol; type != null; type = type.ContainingType)
+        {
+            typeChain.Insert(
+                0,
+                new ContainingTypeModel(
+                    type.Name,
+                    ModelBuilder.AccessibilityToString(type.DeclaredAccessibility)
+                )
+            );
+        }
+
+        return new MappersClass(
+            symbol.Name,
+            symbol.ToDisplayString(),
+            ModelBuilder.GetSourceName(symbol),
+            symbol.ContainingNamespace is { IsGlobalNamespace: false } ns
+                ? ns.ToDisplayString()
+                : null,
+            new EquatableArray<ContainingTypeModel>(typeChain),
+            symbol.ContainingType is null ? null : ModelBuilder.GetKey(symbol.ContainingType),
+            enumMappingTechnique,
+            new EquatableArray<Mapping>(mappingsByAttributes),
+            IsPartial(context.TargetNode)
         );
     }
 
@@ -106,9 +187,9 @@ public partial class Generator : IIncrementalGenerator
 
     private GenerationResult Generate(
         MappersClass mappersClass,
-        ImmutableArray<ITypeSymbol> readTypes,
-        ImmutableArray<ITypeSymbol> anonymousTypes,
-        ImmutableArray<ITypeSymbol> writeTypes,
+        EquatableArray<TypeModel> readTypes,
+        EquatableArray<TypeModel> anonymousTypes,
+        EquatableArray<TypeModel> writeTypes,
         CancellationToken cancellationToken
     )
     {
@@ -118,19 +199,18 @@ public partial class Generator : IIncrementalGenerator
         if (!mappersClass.IsPartial)
         {
             diagnostics.Add(
-                DiagnosticInfo.Create(
+                new DiagnosticInfo(
                     Diagnostics.MappersClassNotPartial,
-                    mappersClass.Location,
-                    mappersClass.Symbol.ToDisplayString(),
-                    mappersClass.Symbol.Name
+                    null,
+                    new EquatableArray<string>([mappersClass.DisplayName, mappersClass.Name])
                 )
             );
-            return CreateResult(files, diagnostics);
+            return CreateResult(mappersClass, files, diagnostics);
         }
 
         try
         {
-            var sourceName = GetSourceName(mappersClass.Symbol);
+            var sourceName = mappersClass.SourceName;
 
             var readMappings = ResolveMappings(mappersClass, readTypes, true, diagnostics);
             foreach (var mapping in readMappings)
@@ -152,9 +232,10 @@ public partial class Generator : IIncrementalGenerator
             );
 
             var anonymousMappings = anonymousTypes
-                .Select(CreateMapping)
-                .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
-                .Where(mapping => !ContainsCycle(mapping))
+                .Select(Mapping.For)
+                .GroupBy(mapping => mapping.Key)
+                .Select(group => group.First())
+                .Where(mapping => !mapping.Type.IsRecursive)
                 .Where(mapping => IsAccessibleDeep(mapping, mappersClass))
                 .ToArray();
             files.Add(
@@ -191,23 +272,26 @@ public partial class Generator : IIncrementalGenerator
             // Half a set of mappers only produces confusing compiler errors, report one clear error instead
             files.Clear();
             diagnostics.Add(
-                DiagnosticInfo.Create(
+                new DiagnosticInfo(
                     Diagnostics.InternalError,
-                    mappersClass.Location,
-                    mappersClass.Symbol.ToDisplayString(),
-                    $"{exception.GetType().Name}: {exception.Message}"
+                    null,
+                    new EquatableArray<string>(
+                        [mappersClass.DisplayName, $"{exception.GetType().Name}: {exception.Message}"]
+                    )
                 )
             );
         }
 
-        return CreateResult(files, diagnostics);
+        return CreateResult(mappersClass, files, diagnostics);
     }
 
     private static GenerationResult CreateResult(
+        MappersClass mappersClass,
         List<GeneratedFile> files,
         List<DiagnosticInfo> diagnostics
     ) =>
         new(
+            mappersClass.SourceName,
             new EquatableArray<GeneratedFile>(files),
             new EquatableArray<DiagnosticInfo>(diagnostics)
         );
@@ -227,33 +311,33 @@ public partial class Generator : IIncrementalGenerator
     /// </summary>
     private static Mapping[] ResolveMappings(
         MappersClass mappersClass,
-        ImmutableArray<ITypeSymbol> types,
+        EquatableArray<TypeModel> types,
         bool forReading,
         List<DiagnosticInfo> diagnostics
     )
     {
-        var mappersName = mappersClass.Symbol.ToDisplayString();
         var roots = types
-            .Select(CreateMapping)
+            .Select(Mapping.For)
             .Concat(mappersClass.MappingsByAttributes)
-            .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
-            .ToArray();
+            .GroupBy(mapping => mapping.Key)
+            .Select(group => group.First());
 
         var result = new List<Mapping>();
         var byName = new Dictionary<string, Mapping>();
         foreach (var root in roots)
         {
-            if (ContainsCycle(root))
+            if (root.Type.IsRecursive)
             {
                 // Only report types this mappers class would otherwise map
-                if (IsAccessible(root.Type, mappersClass.Symbol))
+                if (IsAccessible(root.Type, mappersClass))
                 {
                     diagnostics.Add(
-                        DiagnosticInfo.Create(
+                        new DiagnosticInfo(
                             Diagnostics.RecursiveType,
-                            LocationOf(root.Type, mappersClass),
-                            DisplayName(root.Type),
-                            mappersName
+                            null,
+                            new EquatableArray<string>(
+                                [root.Type.NotAnnotatedDisplayName, mappersClass.DisplayName]
+                            )
                         )
                     );
                 }
@@ -276,15 +360,19 @@ public partial class Generator : IIncrementalGenerator
                 var name = GetTypeIdentifierName(mapping.Type);
                 if (byName.TryGetValue(name, out var existing))
                 {
-                    if (!SymbolEqualityComparer.Default.Equals(existing.Type, mapping.Type))
+                    if (existing.Type.Key != mapping.Type.Key)
                     {
-                        var diagnostic = DiagnosticInfo.Create(
+                        var diagnostic = new DiagnosticInfo(
                             Diagnostics.TypeNameCollision,
-                            LocationOf(mapping.Type, mappersClass),
-                            DisplayName(existing.Type),
-                            DisplayName(mapping.Type),
-                            mappersName,
-                            name
+                            null,
+                            new EquatableArray<string>(
+                                [
+                                    existing.Type.NotAnnotatedDisplayName,
+                                    mapping.Type.NotAnnotatedDisplayName,
+                                    mappersClass.DisplayName,
+                                    name,
+                                ]
+                            )
                         );
                         if (!diagnostics.Contains(diagnostic))
                         {
@@ -299,22 +387,18 @@ public partial class Generator : IIncrementalGenerator
 
                 if (
                     forReading
-                    && mapping
-                        is {
-                            Technique: MappingTechnique.Default,
-                            Type: { IsAbstract: true, TypeKind: TypeKind.Class }
-                        }
+                    && mapping is { Technique: MappingTechnique.Default, Type.IsAbstractClass: true }
                 )
                 {
                     diagnostics.Add(
-                        DiagnosticInfo.Create(
+                        new DiagnosticInfo(
                             Diagnostics.AbstractType,
-                            LocationOf(mapping.Type, mappersClass),
-                            DisplayName(mapping.Type),
-                            mappersName
+                            null,
+                            new EquatableArray<string>(
+                                [mapping.Type.NotAnnotatedDisplayName, mappersClass.DisplayName]
+                            )
                         )
                     );
-                    byName.Remove(name);
                     continue;
                 }
 
@@ -323,49 +407,5 @@ public partial class Generator : IIncrementalGenerator
         }
 
         return result.ToArray();
-    }
-
-    // Mappings of reference types are canonically annotated as nullable, which is noise in a message
-    private static string DisplayName(ITypeSymbol type) =>
-        type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString();
-
-    private static Location LocationOf(ITypeSymbol type, MappersClass mappersClass) =>
-        type.Locations.FirstOrDefault(location => location.IsInSource) ?? mappersClass.Location;
-
-    private static bool ContainsCycle(Mapping mapping) =>
-        ContainsCycle(mapping, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
-
-    // Mirrors the traversal in FindAllMappings, which would never terminate for a recursive type
-    private static bool ContainsCycle(Mapping mapping, HashSet<ITypeSymbol> path)
-    {
-        if (IsBuildIn(mapping.Type) || mapping.Technique != MappingTechnique.Default)
-        {
-            return false;
-        }
-
-        var ctorParameters = GetCtorParametersOrNull(mapping.Type);
-        if (ctorParameters == null)
-        {
-            return false;
-        }
-
-        if (!path.Add(mapping.Type))
-        {
-            return true;
-        }
-
-        var memberTypes = ctorParameters
-            .Select(parameter => parameter.Parameter.Type)
-            .Concat(GetInitializeProperties(mapping.Type, ctorParameters).Select(p => p.Type));
-        foreach (var memberType in memberTypes)
-        {
-            if (ContainsCycle(CreateMapping(memberType), path))
-            {
-                return true;
-            }
-        }
-
-        path.Remove(mapping.Type);
-        return false;
     }
 }

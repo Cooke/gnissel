@@ -23,6 +23,8 @@ internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnu
 
     public int Length => Items.Length;
 
+    public T this[int index] => Items[index];
+
     public bool Equals(EquatableArray<T> other) => Items.SequenceEqual(other.Items);
 
     public override bool Equals(object? obj) => obj is EquatableArray<T> other && Equals(other);
@@ -75,10 +77,10 @@ internal sealed record DiagnosticInfo(
         params string[] arguments
     ) => new(descriptor, LocationInfo.From(location), new EquatableArray<string>(arguments));
 
-    public Diagnostic ToDiagnostic() =>
+    public Diagnostic ToDiagnostic(LocationInfo? fallbackLocation = null) =>
         Diagnostic.Create(
             Descriptor,
-            Location?.ToLocation(),
+            (Location ?? fallbackLocation)?.ToLocation(),
             ((IEnumerable<string>)Arguments).Cast<object>().ToArray()
         );
 }
@@ -90,6 +92,7 @@ internal sealed record GeneratedFile(string HintName, string Source);
 /// results are equal when the generated code is unchanged, which lets the driver skip the output step.
 /// </summary>
 internal sealed record GenerationResult(
+    string MappersSourceName,
     EquatableArray<GeneratedFile> Files,
     EquatableArray<DiagnosticInfo> Diagnostics
 );

@@ -1,5 +1,4 @@
-﻿using System.CodeDom.Compiler;
-using Microsoft.CodeAnalysis;
+﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -7,7 +6,8 @@ namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
-    private readonly record struct ReadTypeUse(ITypeSymbol Type, Location Location);
+    /// <summary>A type found at a use site, or a diagnostic when the type there is a type parameter.</summary>
+    private sealed record ReadTypeUse(TypeModel? Type, DiagnosticInfo? TypeParameterDiagnostic);
 
     private static IncrementalValuesProvider<ReadTypeUse> CreateReadTypeUsesProvider(
         IncrementalGeneratorInitializationContext initContext
@@ -45,10 +45,25 @@ public partial class Generator
                                 Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
                             },
                 (context, ct) =>
-                    (Type: FindReadType(context, ct), Location: context.Node.GetLocation())
+                    FindReadType(context, ct) switch
+                    {
+                        null => null,
+                        ITypeParameterSymbol typeParameter => new ReadTypeUse(
+                            null,
+                            DiagnosticInfo.Create(
+                                Diagnostics.TypeParameterQuery,
+                                context.Node.GetLocation(),
+                                typeParameter.Name
+                            )
+                        ),
+                        var type => new ReadTypeUse(
+                            ModelBuilder.Build(type, context.SemanticModel.Compilation),
+                            null
+                        ),
+                    }
             )
-            .Where(use => use.Type != null)
-            .Select((use, _) => new ReadTypeUse(use.Type!, use.Location));
+            .Where(use => use != null)
+            .Select((use, _) => use!);
     }
 
     private static ITypeSymbol? FindReadType(GeneratorSyntaxContext context, CancellationToken ct)
@@ -163,7 +178,7 @@ public partial class Generator
                     }
                 }
 
-    private static IncrementalValuesProvider<ITypeSymbol> CreateAnonymousTypesProvider(
+    private static IncrementalValuesProvider<TypeModel> CreateAnonymousTypesProvider(
         IncrementalGeneratorInitializationContext initContext
     )
     {
@@ -202,7 +217,7 @@ public partial class Generator
                         return null;
                     }
 
-                    return typeArg;
+                    return ModelBuilder.Build(typeArg, context.SemanticModel.Compilation);
                 }
             )
             .Where(x => x != null)

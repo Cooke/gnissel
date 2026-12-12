@@ -6,7 +6,7 @@ namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
-    private static IncrementalValuesProvider<ITypeSymbol> CreateWriteTypesProvider(
+    private static IncrementalValuesProvider<TypeModel> CreateWriteTypesProvider(
         IncrementalGeneratorInitializationContext initContext
     )
     {
@@ -50,6 +50,16 @@ public partial class Generator
                                 Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
                             },
                 (context, ct) =>
+                    FindWriteTypes(context, ct)
+                        .Where(type => type.Name != "Object" && type is not ITypeParameterSymbol)
+                        .Select(type => ModelBuilder.Build(type, context.SemanticModel.Compilation))
+                        .ToArray()
+            )
+            .SelectMany((types, _) => types);
+    }
+
+    private static ITypeSymbol[] FindWriteTypes(GeneratorSyntaxContext context, CancellationToken ct)
+    {
                 {
                     switch (context.Node)
                     {
@@ -119,9 +129,5 @@ public partial class Generator
                             throw new InvalidOperationException("Unexpected node type");
                     }
                 }
-            )
-            .SelectMany((x, _) => x)
-            .Where(x => x.Name != "Object")
-            .Where(type => type is not ITypeParameterSymbol);
     }
 }

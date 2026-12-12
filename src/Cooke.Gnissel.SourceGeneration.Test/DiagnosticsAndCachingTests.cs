@@ -209,26 +209,33 @@ public partial class GeneratorTests
         driver = driver.RunGenerators(edited);
         var unrelated = driver.GetRunResult().Results.Single();
 
-        var generationOutputs = unrelated
-            .TrackedSteps[Generator.GenerationStepName]
-            .SelectMany(step => step.Outputs)
-            .ToArray();
-        Assert.NotEmpty(generationOutputs);
-        Assert.All(
-            generationOutputs,
-            output => Assert.Equal(IncrementalStepRunReason.Unchanged, output.Reason)
+        AssertGenerationReused(unrelated);
+
+        // Editing the file with the queries (a comment, a new unrelated statement) builds the same models,
+        // so nothing is generated again
+        var sameModels = edited.ReplaceSyntaxTree(
+            edited.SyntaxTrees.First(),
+            CSharpSyntaxTree.ParseText(
+                source.Replace(
+                    "public static object Run(AppDbContext db) => db.Query<User>($\"SELECT 1\");",
+                    "// a comment\n    public static object Run(AppDbContext db) => db.Query<User>($\"SELECT 2\");\n    public static int Other() => 1;"
+                ),
+                parseOptions,
+                path: "Test.cs"
+            )
         );
-        Assert.All(
-            unrelated.TrackedOutputSteps.SelectMany(x => x.Value).SelectMany(step => step.Outputs),
-            output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason)
-        );
+        Assert.NotEqual(edited.SyntaxTrees.First().ToString(), sameModels.SyntaxTrees.First().ToString());
+        driver = driver.RunGenerators(sameModels);
+        AssertGenerationReused(driver.GetRunResult().Results.Single());
+        edited = sameModels;
 
         // An edit that does affect a mapped type regenerates
         var changed = edited.ReplaceSyntaxTree(
             edited.SyntaxTrees.First(),
             CSharpSyntaxTree.ParseText(
                 source.Replace("record User(int Id, string Name)", "record User(int Id, string Name, int Age)"),
-                parseOptions
+                parseOptions,
+                path: "Test.cs"
             )
         );
         driver = driver.RunGenerators(changed);
@@ -286,6 +293,31 @@ public partial class GeneratorTests
         Assert.Equal(
             [18, 19, 20, 21],
             diagnostics.Select(x => x.Location.GetLineSpan().StartLinePosition.Line + 1).Order()
+        );
+    }
+
+    private static void AssertGenerationReused(GeneratorRunResult result)
+    {
+        var generationOutputs = result
+            .TrackedSteps[Generator.GenerationStepName]
+            .SelectMany(step => step.Outputs)
+            .ToArray();
+        Assert.NotEmpty(generationOutputs);
+        var summary = string.Join(
+            "; ",
+            result.TrackedSteps.Select(x =>
+                x.Key + "=" + string.Join(",", x.Value.SelectMany(s => s.Outputs).Select(o => o.Reason).Distinct())
+            )
+        );
+        Assert.True(generationOutputs.All(o => o.Reason == IncrementalStepRunReason.Cached), summary);
+        // Cached: the step did not run at all because its inputs (the models) were unchanged
+        Assert.All(
+            generationOutputs,
+            output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason)
+        );
+        Assert.All(
+            result.TrackedOutputSteps.SelectMany(x => x.Value).SelectMany(step => step.Outputs),
+            output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason)
         );
     }
 
