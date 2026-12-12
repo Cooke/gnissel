@@ -94,6 +94,30 @@ public partial class Generator : IIncrementalGenerator
             }
         );
 
+        // A private type that no mappers class can reach is otherwise only noticed at run time
+        var inaccessibleTypeUses = readTypeUses
+            .Where(use => use.PrivateTypeLocation != null)
+            .Combine(mappersPipeline.Collect())
+            .Where(input =>
+                input.Right.Length > 0
+                && !input.Right.Any(mappersClass =>
+                    IsAccessibleDeep(Mapping.For(input.Left.Type!), mappersClass)
+                )
+            )
+            .Select((input, _) => input.Left);
+
+        initContext.RegisterSourceOutput(
+            inaccessibleTypeUses,
+            static (context, use) =>
+                context.ReportDiagnostic(
+                    new DiagnosticInfo(
+                        Diagnostics.InaccessibleType,
+                        use.PrivateTypeLocation,
+                        new EquatableArray<string>([use.Type!.NotAnnotatedDisplayName])
+                    ).ToDiagnostic()
+                )
+        );
+
         // Currently indirect usage is not supported (unbound type parameters)
         var typeParameterDiagnostics = readTypeUses
             .Where(use => use.TypeParameterDiagnostic != null)

@@ -154,10 +154,15 @@ public partial class Generator
         bool isRequired = false
     )
     {
-        sourceWriter.Write("public");
         if (isRequired)
         {
-            sourceWriter.Write(" required");
+            // A required member cannot be less visible than its class. For a type that is not public this
+            // compiles when the mappers class is not more accessible than the type.
+            sourceWriter.Write("public required");
+        }
+        else
+        {
+            sourceWriter.Write(type.AccessibilityText);
         }
 
         sourceWriter.Write(" ObjectReader<");

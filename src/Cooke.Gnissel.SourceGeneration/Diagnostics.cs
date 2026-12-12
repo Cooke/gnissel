@@ -60,6 +60,15 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor InaccessibleType = new(
+        "GNISSEL006",
+        "Query type is not accessible from a mappers class",
+        "No reader is generated for '{0}' because it is (or contains) a private or protected type that no [DbMappers] class can access. This query fails at run time with \"No reader found\". Make the type internal or public, or declare a [DbMappers] class inside the class that contains the type.",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor QueryNotExecuted = new(
         "GNISSEL100",
         "Query is never executed",

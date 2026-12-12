@@ -6,8 +6,25 @@ namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
-    /// <summary>A type found at a use site, or a diagnostic when the type there is a type parameter.</summary>
-    private sealed record ReadTypeUse(TypeModel? Type, DiagnosticInfo? TypeParameterDiagnostic);
+    /// <summary>
+    /// A type found at a use site, or a diagnostic when the type there is a type parameter. The location is
+    /// only kept for types that a mappers class may be unable to access (it changes with every edit above the
+    /// use site, which would otherwise defeat caching).
+    /// </summary>
+    private sealed record ReadTypeUse(
+        TypeModel? Type,
+        DiagnosticInfo? TypeParameterDiagnostic,
+        LocationInfo? PrivateTypeLocation = null
+    );
+
+    private static ReadTypeUse CreateReadTypeUse(TypeModel type, SyntaxNode node) =>
+        new(
+            type,
+            null,
+            !type.IsRecursive && FindAllMappings(Mapping.For(type)).Any(x => x.Type.IsPrivate)
+                ? LocationInfo.From(node.GetLocation())
+                : null
+        );
 
     private static IncrementalValuesProvider<ReadTypeUse> CreateReadTypeUsesProvider(
         IncrementalGeneratorInitializationContext initContext
@@ -45,9 +62,9 @@ public partial class Generator
                                 typeParameter.Name
                             )
                         ),
-                        var type => new ReadTypeUse(
+                        var type => CreateReadTypeUse(
                             ModelBuilder.Build(type, context.SemanticModel.Compilation),
-                            null
+                            context.Node
                         ),
                     }
             )

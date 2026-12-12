@@ -208,6 +208,10 @@ public static class DbContextExtensions
     /// of every statement. This is the building block for row level security in multi-tenant applications:
     /// create one copy per request (or register it as a scoped service).
     /// </summary>
+    /// <remarks>
+    /// The given variables replace any session variables of <paramref name="db"/>; they are not added to
+    /// them. Pass all variables in one call.
+    /// </remarks>
     /// <example>
     /// <code>
     /// var tenantDb = db.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
@@ -225,6 +229,7 @@ public static class DbContextExtensions
     /// Returns a copy of the context where session variables are resolved by <paramref name="provider"/> each
     /// time a statement executes (ambient tenant with a singleton context).
     /// </summary>
+    /// <remarks>The provider replaces any session variables of <paramref name="db"/>.</remarks>
     public static TContext WithSessionVariables<TContext>(
         this TContext db,
         Func<IReadOnlyList<SessionVariable>> provider

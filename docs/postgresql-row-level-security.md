@@ -42,6 +42,13 @@ var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); /
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is set by default
 ```
 
+`WithSessionVariables` replaces the variables of the context it is called on; it does not add to them. Pass
+all variables in one call (here with a second variable, `Session.ActorId`):
+
+```csharp
+var requestDb = dbContext.WithSessionVariables(Session.TenantId.Set(tenantId), Session.ActorId.Set(actorId));
+```
+
 Creating the scoped context is cheap. In ASP.NET Core, `AddGnissel` registers it per request:
 
 ```csharp
