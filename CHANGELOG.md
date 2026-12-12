@@ -48,6 +48,8 @@
 
 ### Fixed (security and correctness)
 
+- Cancelling a query while enumerating rows that were already buffered was not observed; the token is now
+  checked for every row.
 - A nullable enum or struct property whose type is nested in another type made the generated writer fail to
   compile.
 
