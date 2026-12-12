@@ -62,21 +62,40 @@ public partial class DocumentedExamplesTests : IClassFixture<ClassLifetime<Docum
         Assert.Equal(("tenant-a", "tenant-b"), (first, second));
     }
 
+    private static readonly SessionVariable<Guid> TenantId = new("app.tenant_id", "uuid");
+
     [Fact]
     public void TenantIsolationInFuncMigrationCompiles()
     {
         var migration = new FuncMigration(
             "users tenant isolation",
-            (db, ct) =>
-                db.EnableTenantIsolationAsync(
-                    "users",
-                    tenantColumn: "tenant_id",
-                    tenantColumnType: "uuid",
-                    cancellationToken: ct
+            async (db, ct) =>
+                await db.Batch(
+                    [
+                        db.NonQuery($"ALTER TABLE users ENABLE ROW LEVEL SECURITY"),
+                        db.NonQuery($"ALTER TABLE users FORCE ROW LEVEL SECURITY"),
+                        db.NonQuery(
+                            $"""
+                            CREATE POLICY tenant_isolation ON users
+                            USING (tenant_id = {TenantId.Current})
+                            WITH CHECK (tenant_id = {TenantId.Current})
+                            """
+                        ),
+                        db.NonQuery(
+                            $"ALTER TABLE users ALTER COLUMN tenant_id SET DEFAULT {TenantId.Current}"
+                        ),
+                    ],
+                    ct
                 )
         );
 
         Assert.Equal("users tenant isolation", migration.Id);
+        Assert.Equal(
+            "NULLIF(current_setting('app.tenant_id', true), '')::uuid",
+            new NpgsqlDbAdapter(null!).RenderSql(TenantId.Current, null!).CommandText
+        );
+        var tenant = Guid.NewGuid();
+        Assert.Equal(new SessionVariable("app.tenant_id", tenant.ToString()), TenantId.Set(tenant));
     }
 
     [DbMappers]

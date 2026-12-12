@@ -209,23 +209,34 @@ PostgreSQL [row level security](https://www.postgresql.org/docs/current/ddl-rows
 database enforce tenant isolation, so that a forgotten `WHERE tenant_id = ...` cannot leak data. Gnissel
 supports the common pattern where policies compare a tenant column with a session variable.
 
-**1. Create the policy** (typically in a migration):
+**1. Define the session variable and create the policy** (plain SQL, typically in a migration):
 
 ```csharp
-new FuncMigration(
-    "users tenant isolation",
-    (db, ct) => db.EnableTenantIsolationAsync("users", tenantColumn: "tenant_id", tenantColumnType: "uuid", cancellationToken: ct)
-)
+public static class Session
+{
+    public static readonly SessionVariable<Guid> TenantId = new("app.tenant_id", "uuid");
+}
+
+new FuncMigration("users tenant isolation", async (db, ct) => await db.Batch([
+    db.NonQuery($"ALTER TABLE users ENABLE ROW LEVEL SECURITY"),
+    db.NonQuery($"ALTER TABLE users FORCE ROW LEVEL SECURITY"),   // also applies to the table owner
+    db.NonQuery($"""
+        CREATE POLICY tenant_isolation ON users
+        USING (tenant_id = {Session.TenantId.Current})
+        WITH CHECK (tenant_id = {Session.TenantId.Current})
+        """),
+    db.NonQuery($"ALTER TABLE users ALTER COLUMN tenant_id SET DEFAULT {Session.TenantId.Current}"),
+], ct))
 ```
 
-This enables and forces RLS on the table, creates a policy restricting reads and writes to rows where
-`tenant_id` equals the session variable `app.tenant_id`, and defaults the column to the current tenant on
-insert. `RowLevelSecurity.EnableTenantIsolation(...)` returns the statements if you prefer to run them yourself.
+`SessionVariable<T>` (in `Cooke.Gnissel.Npgsql`) defines the name and type once. `Current` renders
+`NULLIF(current_setting('app.tenant_id', true), '')::uuid`, which is NULL when the variable is not set. The
+policies are ordinary SQL, so shape them as you need (per command, extra conditions, no column default).
 
 **2. Scope a context to the tenant:**
 
 ```csharp
-var tenantDb = dbContext.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
+var tenantDb = dbContext.WithSessionVariables(Session.TenantId.Set(tenantId));
 
 var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); // only this tenant's rows
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is set by default
@@ -238,7 +249,7 @@ it per request:
 builder.Services.AddGnissel<AppDbContext>(
     connectionString,
     new Mappers(new SnakeCaseDbNameProvider()),
-    sp => [("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())]);
+    sp => [Session.TenantId.Set(sp.GetRequiredService<ITenantAccessor>().TenantId)]);
 ```
 
 The injected `AppDbContext` is then scoped and runs every statement as the current tenant (the callback is
@@ -249,7 +260,7 @@ singleton context.
 Alternatively keep a single context and resolve the tenant when each statement executes:
 
 ```csharp
-var tenantDb = dbContext.WithSessionVariables(() => [("app.tenant_id", tenantAccessor.TenantId.ToString())]);
+var tenantDb = dbContext.WithSessionVariables(() => [Session.TenantId.Set(tenantAccessor.TenantId)]);
 ```
 
 **How it works.** With session variables configured, each statement is sent as a batch with
@@ -260,8 +271,7 @@ PgBouncer transaction pooling, and it costs no extra round trip.
 **Things to get right.**
 
 - The application must connect as a role that is not a superuser, does not have `BYPASSRLS`, and preferably
-  does not own the tables. `EnableTenantIsolation` uses `FORCE ROW LEVEL SECURITY` so that owners are
-  restricted too.
+  does not own the tables. `FORCE ROW LEVEL SECURITY` restricts owners too.
 - Without the session variable the policy matches no rows and rejects all writes (fail closed).
 - Run migrations and cross-tenant jobs with a separate role/connection; `WithoutSessionVariables()` returns an
   unscoped context.

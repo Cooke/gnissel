@@ -67,7 +67,7 @@ The solution contains three main production projects and their test counterparts
    - `NpgsqlDbAdapter.Expressions.cs`: Expression-to-SQL translation (`RenderExpression`)
    - `NpgsqlDbAdapter.Formatting.cs`: SQL rendering with PostgreSQL parameter syntax (`$1`, `$2`, etc.) and session variables (`set_config`)
    - `NpgsqlDbAdapter.Migration.cs`: Migrations (advisory lock, one transaction per migration)
-   - `RowLevelSecurity.cs`: Helpers that create tenant isolation policies
+   - `SessionVariable.cs`: `SessionVariable<T>`, a typed session variable (`Set` for the application, `Current` for RLS DDL). Policies are written as plain SQL by the user; the library deliberately has no DDL helper
    - `GnisselServiceCollectionExtensions.cs`: `AddGnissel<TContext>` (singleton, or scoped with session variables)
 
 3. **Cooke.Gnissel.SourceGeneration** - Roslyn incremental source generator

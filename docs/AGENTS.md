@@ -91,18 +91,32 @@ throws. Calling `Transaction` on a `tx` joins the same transaction. Do not run s
 
 ## Multi-tenancy with PostgreSQL row level security
 
-Create the policy in a migration (the application role must not be a superuser or have BYPASSRLS):
+Define the variable once and create the policy with plain SQL in a migration (the application role must not
+be a superuser or have BYPASSRLS). `Current` renders `NULLIF(current_setting('app.tenant_id', true), '')::uuid`:
 
 ```csharp
-new FuncMigration("users tenant isolation", (db, ct) =>
-    db.EnableTenantIsolationAsync("users", tenantColumn: "tenant_id", tenantColumnType: "uuid", cancellationToken: ct))
+public static class Session
+{
+    public static readonly SessionVariable<Guid> TenantId = new("app.tenant_id", "uuid");
+}
+
+new FuncMigration("users tenant isolation", async (db, ct) => await db.Batch([
+    db.NonQuery($"ALTER TABLE users ENABLE ROW LEVEL SECURITY"),
+    db.NonQuery($"ALTER TABLE users FORCE ROW LEVEL SECURITY"),   // also applies to the table owner
+    db.NonQuery($"""
+        CREATE POLICY tenant_isolation ON users
+        USING (tenant_id = {Session.TenantId.Current})
+        WITH CHECK (tenant_id = {Session.TenantId.Current})
+        """),
+    db.NonQuery($"ALTER TABLE users ALTER COLUMN tenant_id SET DEFAULT {Session.TenantId.Current}"),
+], ct))
 ```
 
 Scope a context to a tenant; every statement then runs with `app.tenant_id` set for its transaction only
 (safe with connection pooling, one round trip):
 
 ```csharp
-var tenantDb = db.WithSessionVariables(("app.tenant_id", tenantId.ToString()));
+var tenantDb = db.WithSessionVariables(Session.TenantId.Set(tenantId));
 var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); // only this tenant's rows
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is defaulted
 ```
@@ -115,7 +129,7 @@ bound; the callback runs for every statement, so throw when there is no tenant:
 builder.Services.AddGnissel<AppDbContext>(
     connectionString,
     new Mappers(new SnakeCaseDbNameProvider()),
-    sp => [("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())]);
+    sp => [Session.TenantId.Set(sp.GetRequiredService<ITenantAccessor>().TenantId)]);
 
 // Injected AppDbContext: scoped, every statement runs as the current tenant.
 // Injected RootDbContext<AppDbContext>: no tenant; use .Context for migrations and cross-tenant jobs.

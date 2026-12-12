@@ -6,8 +6,8 @@
 
 - **Row level security support.** `DbOptions.WithSessionVariables(...)` / `db.WithSessionVariables(...)` set
   session variables transaction-locally in front of every statement, in the same round trip.
-  `RowLevelSecurity.EnableTenantIsolation(...)` / `db.EnableTenantIsolationAsync(...)` (Npgsql package) create
-  the tenant isolation policy.
+  `SessionVariable<T>` (Npgsql package) defines a variable's name and type once: `Set(value)` for the
+  application and `Current` (an SQL expression) for policies and column defaults written as plain SQL.
 - **Transactions with a callback:** `db.Transaction(async tx => { ... })` with read and write support,
   isolation level, cancellation and nested transactions joining the outer one.
 - `IDbContext<TSelf>`: implement on derived contexts so that `Transaction` and `WithSessionVariables` return
