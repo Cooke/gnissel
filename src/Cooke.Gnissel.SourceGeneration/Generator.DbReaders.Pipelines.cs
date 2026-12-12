@@ -7,21 +7,14 @@ namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
-    private void GenerateDbReaders(
-        IncrementalGeneratorInitializationContext initContext,
-        IncrementalValuesProvider<MappersClass> mappersPipeline
-    )
-    {
-        GenerateAnonymous(initContext, mappersPipeline);
-        GenerateRegular(initContext, mappersPipeline);
-    }
+    private readonly record struct ReadTypeUse(ITypeSymbol Type, Location Location);
 
-    private void GenerateRegular(
-        IncrementalGeneratorInitializationContext initContext,
-        IncrementalValuesProvider<MappersClass> mappersPipeline
+    private static IncrementalValuesProvider<ReadTypeUse> CreateReadTypeUsesProvider(
+        IncrementalGeneratorInitializationContext initContext
     )
     {
-        var queryTypesPipeline = initContext
+        return initContext
+
             .SyntaxProvider.CreateSyntaxProvider(
                 (node, _) =>
                     node
@@ -52,6 +45,13 @@ public partial class Generator
                                 Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
                             },
                 (context, ct) =>
+                    (Type: FindReadType(context, ct), Location: context.Node.GetLocation())
+            )
+            .Where(use => use.Type != null)
+            .Select((use, _) => new ReadTypeUse(use.Type!, use.Location));
+    }
+
+    private static ITypeSymbol? FindReadType(GeneratorSyntaxContext context, CancellationToken ct)
                 {
                     switch (context.Node)
                     {
@@ -162,85 +162,13 @@ public partial class Generator
                             throw new InvalidOperationException("Unexpected node type");
                     }
                 }
-            )
-            .Where(type => type != null)
-            .Select((input, _) => input!)
-            // Currently indirect usage is not supported (unbound type parameters)
-            .Where(type => type is not ITypeParameterSymbol)
-            .Collect();
 
-        var mapperClassesWithTypesPipeline = mappersPipeline
-            .Combine(queryTypesPipeline)
-            .Select(
-                (pair, _) =>
-                {
-                    var mappersClass = pair.Left;
-                    var types = pair.Right;
-                    return (
-                        mappersClass,
-                        types: types
-                            .Select(CreateMapping)
-                            .Concat(mappersClass.MappingsByAttributes)
-                            .Where(m => IsAccessibleDeep(m, mappersClass))
-                            .SelectMany(FindAllMappings)
-                            .Where(m => !m.Type.IsAnonymousType)
-                            .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
-                            .ToArray()
-                    );
-                }
-            );
-
-        initContext.RegisterImplementationSourceOutput(
-            mapperClassesWithTypesPipeline.SelectMany(
-                (mappersClassWithTypes, _) =>
-                    mappersClassWithTypes.types.Select(mapping =>
-                        (mapping: mapping, mappersClassWithTypes.mappersClass)
-                    )
-            ),
-            (context, mappingWithMappersClass) =>
-            {
-                var type = mappingWithMappersClass.mapping.Type;
-                var mappersClass = mappingWithMappersClass.mappersClass;
-
-                var stringWriter = new StringWriter();
-                var sourceWriter = new IndentedTextWriter(stringWriter);
-
-                GenerateReader(mappersClass, sourceWriter, type);
-
-                sourceWriter.Flush();
-                context.AddSource(
-                    $"{GetSourceName(mappersClass.Symbol)}.ReadMappers.{GetTypeIdentifierName(type)}.cs",
-                    stringWriter.ToString()
-                );
-            }
-        );
-
-        initContext.RegisterImplementationSourceOutput(
-            mapperClassesWithTypesPipeline,
-            (context, mapperWithTypes) =>
-            {
-                var types = mapperWithTypes.types;
-                var mappersClass = mapperWithTypes.mappersClass;
-                var stringWriter = new StringWriter();
-                var sourceWriter = new IndentedTextWriter(stringWriter);
-
-                GenerateDbReaders(mappersClass, sourceWriter, types);
-
-                sourceWriter.Flush();
-                context.AddSource(
-                    $"{GetSourceName(mappersClass.Symbol)}.ReadMappers.cs",
-                    stringWriter.ToString()
-                );
-            }
-        );
-    }
-
-    private void GenerateAnonymous(
-        IncrementalGeneratorInitializationContext initContext,
-        IncrementalValuesProvider<MappersClass> mappersPipeline
+    private static IncrementalValuesProvider<ITypeSymbol> CreateAnonymousTypesProvider(
+        IncrementalGeneratorInitializationContext initContext
     )
     {
-        var anonymousTypesPipeline = initContext
+        return initContext
+
             .SyntaxProvider.CreateSyntaxProvider(
                 (node, _) =>
                     node
@@ -279,43 +207,5 @@ public partial class Generator
             )
             .Where(x => x != null)
             .Select((v, _) => v!);
-
-        var mapperClassesWithAnonymousPipeline = mappersPipeline
-            .Combine(anonymousTypesPipeline.Collect())
-            .Select(
-                (pair, _) =>
-                {
-                    var mappersClass = pair.Left;
-                    var types = pair.Right;
-                    return (
-                        mappersClass,
-                        types: types
-                            .Select(CreateMapping)
-                            .Where(t => IsAccessibleDeep(t, mappersClass))
-                            .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
-                            .ToArray()
-                    );
-                }
-            );
-
-        initContext.RegisterImplementationSourceOutput(
-            mapperClassesWithAnonymousPipeline,
-            (context, readTypeWithMappersClass) =>
-            {
-                var mappersClass = readTypeWithMappersClass.mappersClass;
-                var anonymousTypes = readTypeWithMappersClass.types;
-
-                var stringWriter = new StringWriter();
-                var sourceWriter = new IndentedTextWriter(stringWriter);
-
-                GenerateAnonymousReaders(mappersClass, sourceWriter, anonymousTypes);
-
-                sourceWriter.Flush();
-                context.AddSource(
-                    $"{GetSourceName(mappersClass.Symbol)}.ReadMappers.Anonymous.cs",
-                    stringWriter.ToString()
-                );
-            }
-        );
     }
 }

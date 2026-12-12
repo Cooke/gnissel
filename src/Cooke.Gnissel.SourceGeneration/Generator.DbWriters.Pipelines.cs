@@ -6,12 +6,11 @@ namespace Cooke.Gnissel.SourceGeneration;
 
 public partial class Generator
 {
-    private static void GenerateDbWriters(
-        IncrementalGeneratorInitializationContext initContext,
-        IncrementalValuesProvider<MappersClass> mappersPipeline
+    private static IncrementalValuesProvider<ITypeSymbol> CreateWriteTypesProvider(
+        IncrementalGeneratorInitializationContext initContext
     )
     {
-        var queryWriteTypesPipeline = initContext
+        return initContext
             .SyntaxProvider.CreateSyntaxProvider(
                 (x, _) =>
                     x
@@ -124,75 +123,5 @@ public partial class Generator
             .SelectMany((x, _) => x)
             .Where(x => x.Name != "Object")
             .Where(type => type is not ITypeParameterSymbol);
-
-        var mappersClassWithQueryWriteTypesPipeline = mappersPipeline
-            .Combine(queryWriteTypesPipeline.Collect())
-            .Select(
-                (pair, _) =>
-                {
-                    var mappersClass = pair.Left;
-                    var types = pair.Right;
-                    return (
-                        mappersClass,
-                        types: types
-                            .Select(CreateMapping)
-                            .Concat(mappersClass.MappingsByAttributes)
-                            .Where(t => IsAccessibleDeep(t, mappersClass))
-                            .SelectMany(FindAllMappings)
-                            .Distinct(Mapping.TechniqueDbDataTypeTypeComparer)
-                            .ToArray()
-                    );
-                }
-            );
-
-        initContext.RegisterImplementationSourceOutput(
-            mappersClassWithQueryWriteTypesPipeline.SelectMany(
-                (x, _) => x.types.Select(t => (mapping: t, x.mappersClass))
-            ),
-            (context, mappersClassWithWriteType) =>
-            {
-                var mappersClass = mappersClassWithWriteType.mappersClass;
-                var mapping = mappersClassWithWriteType.mapping;
-                var stringWriter = new StringWriter();
-                var sourceWriter = new IndentedTextWriter(stringWriter);
-
-                try
-                {
-                    GenerateWriter(mappersClass, sourceWriter, mapping);
-                }
-                catch (Exception e)
-                {
-                    throw new Exception(
-                        $"Error generating writer for {mapping.Type} in {mappersClass.Symbol}",
-                        e
-                    );
-                }
-
-                sourceWriter.Flush();
-
-                context.AddSource(
-                    $"{GetSourceName(mappersClass.Symbol)}.WriteMappers.{GetTypeIdentifierName(mapping.Type)}.cs",
-                    stringWriter.ToString()
-                );
-            }
-        );
-
-        initContext.RegisterImplementationSourceOutput(
-            mappersClassWithQueryWriteTypesPipeline,
-            (context, mapperWithTypes) =>
-            {
-                var types = mapperWithTypes.types;
-                var mappersClass = mapperWithTypes.mappersClass;
-                var stringWriter = new StringWriter();
-                var sourceWriter = new IndentedTextWriter(stringWriter);
-                GenerateDbWriters(mappersClass, sourceWriter, types);
-                sourceWriter.Flush();
-
-                context.AddSource(
-                    $"{GetSourceName(mappersClass.Symbol)}.WriteMappers.cs",
-                    stringWriter.ToString()
-                );
-            }
-        );
     }
 }

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Runtime dependencies of the published packages -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
 
     <!-- Source generator. Roslyn is pinned on purpose: the generator only loads in compilers that are at

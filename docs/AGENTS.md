@@ -25,6 +25,10 @@ var db = new DbContext(new DbOptions(adapter, new Mappers(new SnakeCaseDbNamePro
 
 `SnakeCaseDbNameProvider` maps `UserName` to column `user_name` and type `User` to table `users`.
 `DefaultDbNameProvider` keeps names as they are. Column matching is case-sensitive.
+A nested object (`User.Address.Street`) maps to the leaf column `street`; use
+`new SnakeCaseDbNameProvider { PrefixNestedColumns = true }` for `address_street`.
+A type with exactly one member of a built-in type (`record UserId(int Value)`) is a value wrapper: it maps to
+one unnamed column, so it works as a column of another type and as `Query<UserId>($"SELECT id ...")`.
 
 ## Rules
 
@@ -103,13 +107,22 @@ var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); /
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is defaulted
 ```
 
-In ASP.NET Core register the tenant scoped context per request:
+In ASP.NET Core register the context with `AddGnissel` (namespace `Microsoft.Extensions.DependencyInjection`,
+package `Cooke.Gnissel.Npgsql`). With a session variable callback the injected context is scoped and tenant
+bound; the callback runs for every statement, so throw when there is no tenant:
 
 ```csharp
-services.AddSingleton(db);
-services.AddScoped(sp => sp.GetRequiredService<DbContext>()
-    .WithSessionVariables(("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())));
+builder.Services.AddGnissel<AppDbContext>(
+    connectionString,
+    new Mappers(new SnakeCaseDbNameProvider()),
+    sp => [("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())]);
+
+// Injected AppDbContext: scoped, every statement runs as the current tenant.
+// Injected RootDbContext<AppDbContext>: no tenant; use .Context for migrations and cross-tenant jobs.
 ```
+
+Without the callback, `AddGnissel<AppDbContext>(connectionString, mappers)` registers a singleton context.
+The context type must implement `IDbContext<TSelf>` (see below); plain `DbContext` already does.
 
 Without the session variable the policy matches no rows and rejects writes (fail closed). Do not also add
 `WHERE tenant_id = ...` filters as a substitute for the policy; the policy is the security boundary.
@@ -137,7 +150,11 @@ Typed queries cover simple filters, joins, ordering, grouping and aggregates. Fo
 | Symptom | Cause and fix |
 | --- | --- |
 | `cannot convert from 'string' to 'Sql'` | Add `$` in front of the string, or use `Sql.Id` / `Sql.Inject`. |
-| Statement has no effect | It was not awaited. |
+| Statement has no effect, warning `GNISSEL100` | It was not awaited. |
+| Error `GNISSEL001` | The `[DbMappers]` class (or a type containing it) is not `partial`. |
+| Error `GNISSEL002` | A row type contains itself. Query a flat row type and build the graph in code. |
+| Error `GNISSEL003` | Two mapped types have the same name. Use separate `[DbMappers]` classes or rename one. |
+| Error `GNISSEL004` | An abstract type is queried. Query a concrete type or use `[DbMap(Technique = MappingTechnique.Custom)]`. |
 | `No reader/writer found for type X` | Add `[DbMap(typeof(X))]` to the `[DbMappers]` class; the class must be `partial`. |
 | `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
 | `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |

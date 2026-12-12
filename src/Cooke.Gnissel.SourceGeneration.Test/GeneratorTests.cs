@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Cooke.Gnissel.SourceGeneration.Test;
 
-public class GeneratorTests
+public partial class GeneratorTests
 {
     private const string Prelude = """
         using System;
@@ -284,15 +284,7 @@ public class GeneratorTests
     private static RunResult Run(string source)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
-        var compilation = CSharpCompilation.Create(
-            "GeneratorTestAssembly",
-            [CSharpSyntaxTree.ParseText(source, parseOptions)],
-            References.Value,
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable
-            )
-        );
+        var compilation = CreateCompilation(source, parseOptions);
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             [new Generator().AsSourceGenerator()],
@@ -312,6 +304,20 @@ public class GeneratorTests
 
         return new RunResult(sources, generatorDiagnostics, outputCompilation.GetDiagnostics());
     }
+
+    private static CSharpCompilation CreateCompilation(
+        string source,
+        CSharpParseOptions parseOptions
+    ) =>
+        CSharpCompilation.Create(
+            "GeneratorTestAssembly",
+            [CSharpSyntaxTree.ParseText(source, parseOptions, path: "Test.cs")],
+            References.Value,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
 
     private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(() =>
     {

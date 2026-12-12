@@ -231,13 +231,20 @@ var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); /
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is set by default
 ```
 
-Creating the scoped context is cheap. In ASP.NET Core, register it per request:
+Creating the scoped context is cheap. In ASP.NET Core, `AddGnissel` (in `Cooke.Gnissel.Npgsql`) registers
+it per request:
 
 ```csharp
-services.AddSingleton(dbContext);
-services.AddScoped(sp => sp.GetRequiredService<DbContext>()
-    .WithSessionVariables(("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())));
+builder.Services.AddGnissel<AppDbContext>(
+    connectionString,
+    new Mappers(new SnakeCaseDbNameProvider()),
+    sp => [("app.tenant_id", sp.GetRequiredService<ITenantAccessor>().TenantId.ToString())]);
 ```
+
+The injected `AppDbContext` is then scoped and runs every statement as the current tenant (the callback is
+evaluated per statement; throw from it when there is no tenant). `RootDbContext<AppDbContext>` gives the
+context without a tenant for migrations and cross-tenant jobs. Without the callback, `AddGnissel` registers a
+singleton context.
 
 Alternatively keep a single context and resolve the tenant when each statement executes:
 
@@ -275,6 +282,20 @@ Gnissel uses a Roslyn source generator to discover types that need mapping. The 
 Types that are only used through a generic method (`Get<T>() => db.Query<T>(...)`) are not discovered; list
 them with `[DbMap(typeof(T))]` on the mappers class.
 
+### Compiler diagnostics
+
+The package contains the generator and an analyzer that report mistakes at compile time:
+
+| Id | Severity | Meaning |
+| --- | --- | --- |
+| GNISSEL001 | Error | The `[DbMappers]` class is not `partial` |
+| GNISSEL002 | Error | A mapped type (directly or indirectly) contains itself |
+| GNISSEL003 | Error | Two mapped types get the same mapper name |
+| GNISSEL004 | Error | An abstract type is queried without a custom reader |
+| GNISSEL005 | Info | `Query<T>` on a type parameter: the concrete types must be registered with `[DbMap(typeof(...))]` |
+| GNISSEL100 | Warning | A query or statement is created but never executed (usually a missing `await`) |
+| GNISSEL000 | Error | The generator failed (please report it) |
+
 ## Name Providers
 
 Name providers control how C# names are mapped to database names:
@@ -285,6 +306,17 @@ Name providers control how C# names are mapped to database names:
 ```csharp
 var mappers = new Mappers(new SnakeCaseDbNameProvider());
 ```
+
+Columns of nested objects are named after the leaf member by default (`User.Address.Street` → `street`).
+Set `PrefixNestedColumns` to include the parent (`address_street`), or override `CombineColumnNames` in your
+own `IDbNameProvider`:
+
+```csharp
+var mappers = new Mappers(new SnakeCaseDbNameProvider { PrefixNestedColumns = true });
+```
+
+A type with exactly one member of a built-in type (`record UserId(int Value)`) is treated as a wrapper of that
+value and maps to a single column.
 
 ### Custom Column Names
 

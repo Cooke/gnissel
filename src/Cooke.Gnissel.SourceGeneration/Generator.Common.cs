@@ -199,20 +199,18 @@ public partial class Generator
     private static string GetCreateReaderDescriptorsName(ITypeSymbol type) =>
         $"Create{GetTypeIdentifierName(AdjustNull(type))}Descriptors";
 
-    private static string? GetSourceName(ITypeSymbol? type)
+    // Hint names must be unique per compilation, so the namespace is part of the name
+    private static string GetSourceName(ITypeSymbol type)
     {
-        if (type == null)
+        var name = type.Name;
+        for (var containing = type.ContainingType; containing != null; containing = containing.ContainingType)
         {
-            return null;
+            name = containing.Name + "." + name;
         }
 
-        var baseName = GetSourceName(type.ContainingType);
-        if (baseName != null)
-        {
-            return baseName + "." + type.Name;
-        }
-
-        return type.Name;
+        return type.ContainingNamespace is { IsGlobalNamespace: false } ns
+            ? ns.ToDisplayString() + "." + name
+            : name;
     }
 
     private static bool IsNullableValueType(ITypeSymbol type) => type is { Name: "Nullable" };
@@ -235,9 +233,11 @@ public partial class Generator
 
     private class MappersClass
     {
-        public MappersClass(INamedTypeSymbol symbol)
+        public MappersClass(INamedTypeSymbol symbol, bool isPartial, Location location)
         {
             Symbol = symbol;
+            IsPartial = isPartial;
+            Location = location;
 
             var mappersAttribute = symbol
                 .GetAttributes()
@@ -273,6 +273,10 @@ public partial class Generator
         public ImmutableArray<Mapping> MappingsByAttributes { get; }
 
         public INamedTypeSymbol Symbol { get; }
+
+        public bool IsPartial { get; }
+
+        public Location Location { get; }
 
         public MappingTechnique EnumMappingTechnique { get; } = MappingTechnique.AsIs;
 
