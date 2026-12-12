@@ -2,7 +2,6 @@
 
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Dapper;
 using Npgsql;
 
@@ -17,12 +16,12 @@ public partial class PerformanceTests : IAsyncLifetime
         .DataSourceBuilder
         // .EnableDynamicJsonMappings()
         .Build();
-    private TestDbContext _db;
+    private DbContext _db;
 
     public async ValueTask InitializeAsync()
     {
         var adapter = new NpgsqlDbAdapter(_dataSource);
-        _db = new TestDbContext(new(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
+        _db = new DbContext(new(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
 
         await _dataSource
             .CreateCommand(
@@ -83,7 +82,16 @@ public partial class PerformanceTests : IAsyncLifetime
             );
         }
 
-        await _db.Batch(inserts.Chunk(1000).Select(_db.Users.Insert));
+        foreach (var chunk in inserts.Chunk(1000))
+        {
+            await _db.Batch(
+                chunk.Select(u =>
+                    _db.NonQuery(
+                        $"INSERT INTO users VALUES ({u.Id}, {u.Name}, {u.Age}, {u.Str1}, {u.Str2}, {u.Str3}, {u.Str4}, {u.Str5}, {u.Str6}, {u.Str7}, {u.Str8}, {u.Int1}, {u.Int2}, {u.Int3}, {u.Int4}, {u.Int5}, {u.Int6}, {u.Int7}, {u.Int8})"
+                    )
+                )
+            );
+        }
 
         // Warm-up
         await QueryDapper();
@@ -108,19 +116,6 @@ public partial class PerformanceTests : IAsyncLifetime
         await using var connection = _dataSource.CreateConnection();
         var result = await connection.QueryAsync<User>($"SELECT * FROM users");
         var array = result.ToArray();
-    }
-
-    [Fact(Explicit = true)]
-    public async Task QueryGnisselTyped()
-    {
-        var adapter = new NpgsqlDbAdapter(_dataSource);
-        var table = new Table<User>(new DbOptions(adapter, new DbMappers(new SnakeCaseDbNameProvider())));
-        await table.ToArrayAsync();
-    }
-
-    private class TestDbContext(DbOptions options) : DbContext(options)
-    {
-        public Table<User> Users { get; } = new(options);
     }
 
     private record User(

@@ -101,7 +101,6 @@ internal static class ModelBuilder
                     || e.Type
                         is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated }
                 ),
-            IsAnonymousType = type.IsAnonymousType,
             IsAbstractClass = type is { IsAbstract: true, TypeKind: TypeKind.Class },
             IsEnum = type.TypeKind == TypeKind.Enum,
             IsNullableValueType = IsNullableValueType(type),
@@ -179,17 +178,6 @@ internal static class ModelBuilder
                 ))
                 .ToArray();
 
-            var properties = type.IsAnonymousType
-                ? type.GetMembers()
-                    .OfType<IPropertySymbol>()
-                    .Select(p => new PropertyModel(
-                        p.Name,
-                        Member(p.Type),
-                        null
-                    ))
-                    .ToArray()
-                : [];
-
             path.Remove(type);
             containsStub |= anyMemberStub;
 
@@ -198,7 +186,6 @@ internal static class ModelBuilder
                 CtorParameters = new EquatableArray<ReadParameterModel>(ctorParameters),
                 InitProperties = new EquatableArray<PropertyModel>(initProperties),
                 WriteProperties = new EquatableArray<PropertyModel>(writeProperties),
-                Properties = new EquatableArray<PropertyModel>(properties),
             };
 
             if (model.ExpandsToMembers)
@@ -291,7 +278,6 @@ internal static class ModelBuilder
             INamedTypeSymbol { IsTupleType: true } tuple => "("
                 + string.Join(",", tuple.TupleElements.Select(e => GetKey(e.Type)))
                 + ")",
-            INamedTypeSymbol { IsAnonymousType: true } => type.ToDisplayString(),
             INamedTypeSymbol { TypeArguments.Length: > 0 } generic => generic.ConstructedFrom.ToDisplayString(
                 SymbolDisplayFormat.FullyQualifiedFormat
             )

@@ -11,21 +11,23 @@ public partial class GeneratorTests
     private const string Prelude = """
         using System;
         using Cooke.Gnissel;
-        using Cooke.Gnissel.Typed;
+        using Cooke.Gnissel.Queries;
 
         """;
 
     [Fact]
-    public void GeneratesReadersAndWritersForTableTypes()
+    public void GeneratesReadersForQueriedTypesAndWritersForParameterTypes()
     {
         var result = Run(
             Prelude
                 + """
-                public record User(int Id, string Name, int? Age);
+                public record UserId(int Value);
+                public record User(UserId Id, string Name, int? Age);
 
-                public class AppDbContext(DbOptions options) : DbContext(options)
+                public static class Usage
                 {
-                    public Table<User> Users { get; } = new(options);
+                    public static object Run(DbContext db, UserId id) =>
+                        db.Query<User>($"SELECT * FROM users WHERE id = {id}");
                 }
 
                 [DbMappers]
@@ -34,8 +36,9 @@ public partial class GeneratorTests
         );
 
         AssertNoErrors(result);
-        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.User"));
-        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.User"));
+        Assert.Contains(result.HintNames, x => x.Contains("ReadMappers.User."));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.UserId"));
+        Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.User."));
     }
 
     [Fact]
@@ -96,9 +99,12 @@ public partial class GeneratorTests
 
                 public record Account(int Id, Role Role, Role? PreviousRole);
 
-                public class AppDbContext(DbOptions options) : DbContext(options)
+                public static class Usage
                 {
-                    public Table<Account> Accounts { get; } = new(options);
+                    public static void Run(DbContext db, Role role, Role? previous)
+                    {
+                        db.Query<Account>($"SELECT * FROM accounts WHERE role = {role} OR previous_role = {previous}");
+                    }
                 }
 
                 [DbMappers(EnumMappingTechnique = {{technique}})]
@@ -112,33 +118,6 @@ public partial class GeneratorTests
     }
 
     [Fact]
-    public void GeneratesAnonymousReaderForTypedSelect()
-    {
-        var result = Run(
-            Prelude
-                + """
-                public record User(int Id, string Name, int Age);
-
-                public class AppDbContext(DbOptions options) : DbContext(options)
-                {
-                    public Table<User> Users { get; } = new(options);
-                }
-
-                public static class Usage
-                {
-                    public static object Run(AppDbContext db) => db.Users.Select(x => new { x.Name, x.Age });
-                }
-
-                [DbMappers]
-                public partial class Mappers;
-                """
-        );
-
-        AssertNoErrors(result);
-        Assert.Contains(result.HintNames, x => x.Contains("Anonymous"));
-    }
-
-    [Fact]
     public void NullableEnumColumnWithDefaultMappingCompiles()
     {
         var result = Run(
@@ -148,9 +127,12 @@ public partial class GeneratorTests
 
                 public record Account(int Id, Role Role, Role? PreviousRole);
 
-                public class AppDbContext(DbOptions options) : DbContext(options)
+                public static class Usage
                 {
-                    public Table<Account> Accounts { get; } = new(options);
+                    public static void Run(DbContext db, Role role, Role? previous)
+                    {
+                        db.Query<Account>($"SELECT * FROM accounts WHERE role = {role} OR previous_role = {previous}");
+                    }
                 }
 
                 [DbMappers]
@@ -179,33 +161,6 @@ public partial class GeneratorTests
                         db.Query<Role>($"SELECT role FROM accounts");
                         db.Query<Account>($"SELECT * FROM accounts");
                     }
-                }
-
-                [DbMappers]
-                public partial class Mappers;
-                """
-        );
-
-        AssertNoErrors(result);
-    }
-
-    [Fact]
-    public void AnonymousSelectWithOtherwiseUnusedMemberTypeCompiles()
-    {
-        var result = Run(
-            Prelude
-                + """
-                public record Item(int Id, string Name);
-
-                public class AppDbContext(DbOptions options) : DbContext(options)
-                {
-                    public Table<Item> Items { get; } = new(options);
-                }
-
-                public static class Usage
-                {
-                    public static object Run(AppDbContext db) =>
-                        db.Items.Select(x => new { x.Name, Half = x.Id / 2.0 });
                 }
 
                 [DbMappers]
@@ -255,9 +210,12 @@ public partial class GeneratorTests
                     public record Row(int Id, Mood Current, Mood? Previous, Point? Position);
                 }
 
-                public class AppDbContext(DbOptions options) : DbContext(options)
+                public static class Usage
                 {
-                    public Table<Outer.Row> Rows { get; } = new(options);
+                    public static void Run(DbContext db, Outer.Mood? mood, Outer.Point? point)
+                    {
+                        db.Query<Outer.Row>($"SELECT * FROM rows WHERE previous = {mood} OR position = {point}");
+                    }
                 }
 
                 [DbMappers(EnumMappingTechnique = MappingTechnique.{{technique}})]
@@ -288,8 +246,8 @@ public partial class GeneratorTests
 
                 public class AppDbContext(DbOptions options) : DbContext(options)
                 {
-                    public Table<User> Users { get; } = new(options);
-                    public Table<Device> Devices { get; } = new(options);
+                    public Query<User> Users => Query<User>($"SELECT * FROM t");
+                    public Query<Device> Devices => Query<Device>($"SELECT * FROM t");
                 }
 
                 [DbMappers]

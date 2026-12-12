@@ -2,7 +2,6 @@
 
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Npgsql;
 
 // ReSharper disable NotAccessedPositionalProperty.Local
@@ -570,46 +569,6 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
         Assert.Equal(TenantA.ToString(), rendered!.Parameters[1].Value);
     }
 
-    // ---- typed tables ----
-
-    [Fact]
-    public async Task TypedTableIsTenantFiltered()
-    {
-        var a = _db.WithSessionVariables(Tenant(TenantA));
-        var b = _db.WithSessionVariables(Tenant(TenantB));
-
-        Assert.Equal(new[] { "a1", "a2" }.Order(), ((await a.Docs.ToArrayAsync()).Select(x => x.Title)).Order());
-        Assert.Equal(new[] { "b1" }.Order(), ((await b.Docs.ToArrayAsync()).Select(x => x.Title)).Order());
-        Assert.Empty(await _db.Docs.ToArrayAsync());
-
-        var filtered = await a.Docs.Where(x => x.Title == "a2").ToArrayAsync();
-        Assert.Equal(new[] { 2 }, filtered.Select(x => x.Id));
-    }
-
-    [Fact]
-    public async Task TypedTableInsertUsesTenantScopedContext()
-    {
-        var a = _db.WithSessionVariables(Tenant(TenantA));
-        await a.Docs.Insert(new RlsDoc(80, TenantA, "typed"));
-        Assert.Contains("typed", (await a.Docs.ToArrayAsync()).Select(x => x.Title));
-
-        await Assert.ThrowsAsync<PostgresException>(async () =>
-            await a.Docs.Insert(new RlsDoc(81, TenantB, "evil"))
-        );
-    }
-
-    [Fact]
-    public async Task TypedTableInTransactionIsTenantFiltered()
-    {
-        var a = _db.WithSessionVariables(Tenant(TenantA));
-        await a.Transaction(async tx =>
-        {
-            await tx.Docs.Insert(new RlsDoc(82, TenantA, "in-tx"));
-            var docs = await tx.Docs.ToArrayAsync();
-            Assert.Equal(new[] { "a1", "a2", "in-tx" }.Order(), (docs.Select(x => x.Title)).Order());
-        });
-    }
-
     // ---- typed session variable ----
 
     [Fact]
@@ -712,8 +671,6 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
     private class AppDb(DbOptions options) : DbContext(options), IDbContext<AppDb>
     {
         public static AppDb Create(DbOptions options) => new(options);
-
-        public Table<RlsDoc> Docs { get; } = new(options);
     }
 
     [DbMappers]

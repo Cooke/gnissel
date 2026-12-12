@@ -1,9 +1,9 @@
 # Gnissel usage guide for AI coding agents
 
 This file ships inside the `Cooke.Gnissel` NuGet package. It is the shortest correct path to working code.
-Gnissel is a micro ORM for .NET and PostgreSQL: you write SQL as interpolated strings, values become
-parameters, and rows are mapped by source generated code. There is no change tracking and no navigation
-properties.
+Gnissel is a micro ORM for .NET (PostgreSQL adapter: `Cooke.Gnissel.Npgsql`): you write SQL as interpolated
+strings, values become parameters, and rows are mapped by source generated code. There is no query builder,
+no change tracking and no navigation properties: every read and write is SQL.
 
 ## Setup (once per application)
 
@@ -23,7 +23,7 @@ var db = new DbContext(new DbOptions(adapter, new Mappers(new SnakeCaseDbNamePro
 // DbContext is thread safe: register it as a singleton.
 ```
 
-`SnakeCaseDbNameProvider` maps `UserName` to column `user_name` and type `User` to table `users`.
+`SnakeCaseDbNameProvider` maps `UserName` to column `user_name`.
 `DefaultDbNameProvider` keeps names as they are. Column matching is case-sensitive.
 A nested object (`User.Address.Street`) maps to the leaf column `street`; use
 `new SnakeCaseDbNameProvider { PrefixNestedColumns = true }` for `address_street`.
@@ -39,7 +39,8 @@ one unnamed column, so it works as a column of another type and as `Query<UserId
 3. Queries are lazy. Nothing runs until you `await` (`NonQuery`, `QuerySingle`, `QuerySingleOrDefault`),
    enumerate with `await foreach`, or call `ToArrayAsync()` / `ToListAsync()`. A statement that is created
    but not awaited does nothing.
-4. Types used in `Query<T>`, `QuerySingle<T>`, `Table<T>` and as parameters are discovered at compile time.
+4. Types used in `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>` and as parameters are discovered at
+   compile time.
    If you get "No reader found for type X" or "No writer found for type X", add `[DbMap(typeof(X))]` to the
    mappers class. Generic methods like `Get<T>() => db.Query<T>(...)` need this for each `T`.
 5. Result columns are matched to constructor parameters/properties by name through the name provider.
@@ -75,7 +76,22 @@ var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").To
 await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
 ```
 
-## Transactions
+## Atomic changes: prefer one statement or a batch
+
+Avoid read-then-write inside a transaction when the write can check its own precondition:
+
+```csharp
+// Optimistic concurrency: 0 affected rows means the row changed since it was read
+int updated = await db.NonQuery(
+    $"UPDATE accounts SET balance = {newBalance}, version = version + 1 WHERE id = {id} AND version = {readVersion}");
+
+// Several statements, one round trip, all or nothing
+await db.Batch(
+    db.NonQuery($"UPDATE accounts SET balance = balance - {amount} WHERE id = {from} AND balance >= {amount}"),
+    db.NonQuery($"UPDATE accounts SET balance = balance + {amount} WHERE id = {to}"));
+```
+
+Use an interactive transaction only when later statements depend on values read inside it:
 
 ```csharp
 await db.Transaction(async tx =>
@@ -87,7 +103,7 @@ await db.Transaction(async tx =>
 
 Use `tx` (not `db`) inside the lambda. The transaction commits when the lambda returns and rolls back when it
 throws. Calling `Transaction` on a `tx` joins the same transaction. Do not run statements in parallel
-(`Task.WhenAll`) on one transaction.
+(`Task.WhenAll`) on one transaction, and keep it short.
 
 ## Multi-tenancy with PostgreSQL row level security
 
@@ -141,24 +157,22 @@ The context type must implement `IDbContext<TSelf>` (see below); plain `DbContex
 Without the session variable the policy matches no rows and rejects writes (fail closed). Do not also add
 `WHERE tenant_id = ...` filters as a substitute for the policy; the policy is the security boundary.
 
-## Derived contexts and typed tables (optional)
+## Derived contexts (optional)
+
+A derived context is a place for the application's queries. Implement `IDbContext<TSelf>` so that
+`Transaction` and `WithSessionVariables` return the derived type:
 
 ```csharp
 public class AppDbContext(DbOptions options) : DbContext(options), IDbContext<AppDbContext>
 {
     public static AppDbContext Create(DbOptions options) => new(options);   // required by IDbContext<T>
-    public Table<User> Users { get; } = new(options);
-}
 
-await db.Users.Insert(new User(0, "Bob", 25));
-var bobs = await db.Users.Where(x => x.Name == "Bob").OrderBy(x => x.Id).ToArrayAsync();
-await db.Users.Set(x => x.Name, "Robert").Where(x => x.Id == 1);
-await db.Users.Delete().Where(x => x.Id == 1);       // .WithoutWhere() to affect all rows
+    public Query<User> UsersOlderThan(int age) => Query<User>($"SELECT * FROM users WHERE age > {age}");
+}
 ```
 
-Typed queries cover simple filters (including `ids.Contains(x.Id)` and enum collections), joins of up to four
-tables with `Select`/`OrderBy`/`GroupBy`, ordering, grouping and aggregates. For anything else write SQL with
-`db.Query<T>($"...")`; an unsupported expression throws `NotSupportedException` at execution time.
+There is no insert/update helper for objects: write the statement and pass the members as parameters
+(`INSERT INTO users(name, age) VALUES ({user.Name}, {user.Age})`).
 
 ## Common mistakes
 
@@ -170,6 +184,7 @@ tables with `Select`/`OrderBy`/`GroupBy`, ordering, grouping and aggregates. For
 | Error `GNISSEL002` | A row type contains itself. Query a flat row type and build the graph in code. |
 | Error `GNISSEL003` | Two mapped types have the same name. Use separate `[DbMappers]` classes or rename one. |
 | Error `GNISSEL004` | An abstract type is queried. Query a concrete type or use `[DbMap(Technique = MappingTechnique.Custom)]`. |
+| A complex object passed as one parameter fails | A parameter is one value. Pass the members separately, or map the type with `[DbMap(Technique = MappingTechnique.AsIs, DbTypeName = "jsonb")]`. |
 | `No reader/writer found for type X` | Add `[DbMap(typeof(X))]` to the `[DbMappers]` class; the class must be `partial`. |
 | `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
 | `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |

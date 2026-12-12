@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Cooke.Gnissel.Typed.Queries;
 
 namespace Cooke.Gnissel.Services;
 
@@ -24,12 +23,4 @@ public interface IDbAdapter
         IReadOnlyCollection<Migration> migrations,
         CancellationToken cancellationToken
     );
-
-    Sql Generate(IInsertQuery query);
-
-    Sql Generate(IDeleteQuery query, DbOptions options);
-
-    Sql Generate(IUpdateQuery query, DbOptions options);
-
-    Sql Generate(ExpressionQuery query, DbOptions options);
 }

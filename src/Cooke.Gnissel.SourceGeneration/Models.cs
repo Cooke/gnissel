@@ -46,8 +46,6 @@ internal sealed record TypeModel
 
     public bool AllTupleElementsNullable { get; init; }
 
-    public bool IsAnonymousType { get; init; }
-
     public bool IsAbstractClass { get; init; }
 
     public bool IsEnum { get; init; }
@@ -90,9 +88,6 @@ internal sealed record TypeModel
     public EquatableArray<PropertyModel> InitProperties { get; init; }
 
     public EquatableArray<PropertyModel> WriteProperties { get; init; }
-
-    /// <summary>All properties, only filled in for anonymous types.</summary>
-    public EquatableArray<PropertyModel> Properties { get; init; }
 
     /// <summary>A placeholder for a type that is a member of itself; it has no members.</summary>
     public bool IsRecursionStub { get; init; }

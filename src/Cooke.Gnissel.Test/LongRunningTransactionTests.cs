@@ -3,7 +3,6 @@
 using System.Data;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Npgsql;
 
 #endregion
@@ -54,7 +53,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     [Fact]
     public async Task Transaction()
     {
-        await _db.Transaction(async trans => await trans.Users.Insert(new User(1, "Bob", 25)));
+        await _db.Transaction(async trans => await trans.InsertUser(new User(1, "Bob", 25)));
 
         Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
     }
@@ -64,8 +63,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     {
         var count = await _db.Transaction(async tx =>
         {
-            await tx.Users.Insert(new User(1, "Bob", 25));
-            await tx.Users.Insert(new User(2, "Alice", 30));
+            await tx.InsertUser(new User(1, "Bob", 25));
+            await tx.InsertUser(new User(2, "Alice", 30));
             return await tx.QuerySingle<int>($"SELECT count(*)::int FROM long_users");
         });
 
@@ -78,7 +77,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     {
         await _db.Transaction(async tx =>
         {
-            await tx.Users.Insert(new User(1, "Bob", 25));
+            await tx.InsertUser(new User(1, "Bob", 25));
 
             Assert.Equal(new[] { new User(1, "Bob", 25) }, await tx.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
             // another connection does not see uncommitted data
@@ -94,7 +93,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Transaction(async tx =>
             {
-                await tx.Users.Insert(new User(1, "Bob", 25));
+                await tx.InsertUser(new User(1, "Bob", 25));
                 throw new InvalidOperationException("boom");
             })
         );
@@ -109,7 +108,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Transaction<TestDbContext, int>(async tx =>
             {
-                await tx.Users.Insert(new User(1, "Bob", 25));
+                await tx.InsertUser(new User(1, "Bob", 25));
                 throw new InvalidOperationException("boom");
             })
         );
@@ -123,8 +122,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<PostgresException>(async () =>
             await _db.Transaction(async trans =>
             {
-                await trans.Users.Insert(new User(1, "Bob", 25));
-                await trans.Users.Insert(new User(1, "Bob", 25));
+                await trans.InsertUser(new User(1, "Bob", 25));
+                await trans.InsertUser(new User(1, "Bob", 25));
             })
         );
 
@@ -146,13 +145,13 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await db.Transaction(async tx =>
             {
-                await tx.Users.Insert(new User(1, "Bob", 25));
+                await tx.InsertUser(new User(1, "Bob", 25));
                 throw new InvalidOperationException("boom");
             })
         );
         Assert.Empty(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
 
-        await db.Transaction(async tx => await tx.Users.Insert(new User(1, "Bob", 25)));
+        await db.Transaction(async tx => await tx.InsertUser(new User(1, "Bob", 25)));
         Assert.Single(await db.Query<User>($"SELECT * FROM long_users").ToArrayAsync());
     }
 
@@ -161,10 +160,10 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     {
         await _db.Transaction(async outer =>
         {
-            await outer.Users.Insert(new User(1, "Bob", 25));
+            await outer.InsertUser(new User(1, "Bob", 25));
             await outer.Transaction(async inner =>
             {
-                await inner.Users.Insert(new User(2, "Alice", 30));
+                await inner.InsertUser(new User(2, "Alice", 30));
             });
 
             // inner work is visible to the outer transaction but nothing is committed yet
@@ -181,8 +180,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Transaction(async outer =>
             {
-                await outer.Transaction(async inner => await inner.Users.Insert(new User(2, "Alice", 30)));
-                await outer.Users.Insert(new User(1, "Bob", 25));
+                await outer.Transaction(async inner => await inner.InsertUser(new User(2, "Alice", 30)));
+                await outer.InsertUser(new User(1, "Bob", 25));
                 throw new InvalidOperationException("outer failed");
             })
         );
@@ -196,10 +195,10 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await _db.Transaction(async outer =>
             {
-                await outer.Users.Insert(new User(1, "Bob", 25));
+                await outer.InsertUser(new User(1, "Bob", 25));
                 await outer.Transaction(async inner =>
                 {
-                    await inner.Users.Insert(new User(2, "Alice", 30));
+                    await inner.InsertUser(new User(2, "Alice", 30));
                     throw new InvalidOperationException("inner failed");
                 });
             })
@@ -215,7 +214,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         {
             var inner = await outer.Transaction(async tx =>
             {
-                await tx.Users.Insert(new User(1, "Bob", 25));
+                await tx.InsertUser(new User(1, "Bob", 25));
                 return await tx.QuerySingle<string>($"SELECT name FROM long_users");
             });
             return inner + "!";
@@ -242,7 +241,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     public async Task IsolationLevelOverloadWithoutResultCommits()
     {
         await _db.Transaction(
-            async tx => await tx.Users.Insert(new User(1, "Bob", 25)),
+            async tx => await tx.InsertUser(new User(1, "Bob", 25)),
             IsolationLevel.Serializable
         );
         Assert.Single(await AllUsers());
@@ -256,7 +255,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
                 await _db.Transaction(
-                    async tx => await tx.Users.Insert(new User(1, "Bob", 25)),
+                    async tx => await tx.InsertUser(new User(1, "Bob", 25)),
                     cancellationToken: cts.Token
                 ));
         Assert.Empty(await AllUsers());
@@ -271,7 +270,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
                 await _db.Transaction(
                     async tx =>
                     {
-                        await tx.Users.Insert(new User(1, "Bob", 25));
+                        await tx.InsertUser(new User(1, "Bob", 25));
                         await cts.CancelAsync();
                         await tx.Query<int>($"SELECT 1").ToArrayAsync(cts.Token);
                     },
@@ -294,9 +293,9 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await _db.Transaction(async trans =>
         {
             await trans.Batch(
-                trans.Users.Insert(new User(1, "Bob", 25)),
-                trans.Users.Insert(new User(2, "Alice", 30)),
-                trans.Users.Insert(new User(3, "Slurf", 35))
+                trans.InsertUser(new User(1, "Bob", 25)),
+                trans.InsertUser(new User(2, "Alice", 30)),
+                trans.InsertUser(new User(3, "Slurf", 35))
             );
         });
 
@@ -308,8 +307,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     {
         var affected = await _db.Transaction(async tx =>
             await tx.Batch(
-                tx.Users.Insert(new User(1, "Bob", 25)),
-                tx.Users.Insert(new User(2, "Alice", 30))
+                tx.InsertUser(new User(1, "Bob", 25)),
+                tx.InsertUser(new User(2, "Alice", 30))
             )
         );
         Assert.Equal(2, affected);
@@ -322,12 +321,12 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
             await _db.Transaction(async trans =>
             {
                 await trans.Batch(
-                    trans.Users.Insert(new User(1, "Bob", 25)),
-                    trans.Users.Insert(new User(2, "Alice", 30)),
-                    trans.Users.Insert(new User(3, "Slurf", 35))
+                    trans.InsertUser(new User(1, "Bob", 25)),
+                    trans.InsertUser(new User(2, "Alice", 30)),
+                    trans.InsertUser(new User(3, "Slurf", 35))
                 );
 
-                await trans.Users.Insert(new User(3, "Slurf", 35)); // Throws on colliding id
+                await trans.InsertUser(new User(3, "Slurf", 35)); // Throws on colliding id
             })
         );
 
@@ -340,8 +339,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
         await Assert.ThrowsAsync<PostgresException>(async () =>
             await _db.Transaction(async trans =>
             {
-                await trans.Users.Insert(new User(1, "Bob", 25));
-                await trans.Users.Insert(new User(1, "Bob", 25));
+                await trans.InsertUser(new User(1, "Bob", 25));
+                await trans.InsertUser(new User(1, "Bob", 25));
             })
         );
 
@@ -357,7 +356,7 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
                 .Select(i =>
                     _db.Transaction(async tx =>
                     {
-                        await tx.Users.Insert(new User(i, "u" + i, i));
+                        await tx.InsertUser(new User(i, "u" + i, i));
                         if (i % 2 == 0)
                         {
                             throw new InvalidOperationException("even");
@@ -374,7 +373,8 @@ public partial class LongRunningTransactionTests : IClassFixture<ClassLifetime<L
     {
         public static TestDbContext Create(DbOptions options) => new(options);
 
-        public Table<User> Users { get; } = new(new TableOptions(options) { Name = "long_users" });
+        public NonQuery InsertUser(User user) =>
+            NonQuery($"INSERT INTO long_users (id, name, age) VALUES ({user.Id}, {user.Name}, {user.Age})");
     }
 
     public record User(int Id, string Name, int Age);

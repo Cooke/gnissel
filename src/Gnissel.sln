@@ -6,8 +6,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cooke.Gnissel.Test", "Cooke
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cooke.Gnissel.Npgsql", "Cooke.Gnissel.Npgsql\Cooke.Gnissel.Npgsql.csproj", "{4EFE5E6E-671F-4AD6-B8FE-9450D6B24905}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cooke.Gnissel.Typed.Test", "Cooke.Gnissel.Typed.Test\Cooke.Gnissel.Typed.Test.csproj", "{0BEA54ED-1F8A-46DF-839D-D22EC0FB6633}"
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docs", "Docs", "{91622000-456A-4347-BC78-E9F523BF9D6B}"
 	ProjectSection(SolutionItems) = preProject
 		..\README.md = ..\README.md
@@ -45,10 +43,6 @@ Global
 		{4EFE5E6E-671F-4AD6-B8FE-9450D6B24905}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4EFE5E6E-671F-4AD6-B8FE-9450D6B24905}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{4EFE5E6E-671F-4AD6-B8FE-9450D6B24905}.Release|Any CPU.Build.0 = Release|Any CPU
-		{0BEA54ED-1F8A-46DF-839D-D22EC0FB6633}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{0BEA54ED-1F8A-46DF-839D-D22EC0FB6633}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{0BEA54ED-1F8A-46DF-839D-D22EC0FB6633}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{0BEA54ED-1F8A-46DF-839D-D22EC0FB6633}.Release|Any CPU.Build.0 = Release|Any CPU
 		{E30745BF-3855-424B-A491-07C089E76C52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{E30745BF-3855-424B-A491-07C089E76C52}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E30745BF-3855-424B-A491-07C089E76C52}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -65,5 +59,8 @@ Global
 		{BB6A0AFB-58C4-4F1C-9F38-A4680FA084B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{BB6A0AFB-58C4-4F1C-9F38-A4680FA084B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{BB6A0AFB-58C4-4F1C-9F38-A4680FA084B1}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
 	EndGlobalSection
 EndGlobal

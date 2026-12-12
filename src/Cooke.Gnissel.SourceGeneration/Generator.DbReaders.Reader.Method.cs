@@ -1,4 +1,4 @@
-﻿using System.CodeDom.Compiler;
+using System.CodeDom.Compiler;
 using Microsoft.CodeAnalysis;
 
 namespace Cooke.Gnissel.SourceGeneration;
@@ -60,7 +60,12 @@ public partial class Generator
         }
         else if (type.EnumUnderlyingTypeName is { } underlyingEnumType)
         {
-            switch (mappersClass.EnumMappingTechnique)
+            // [DbMap(Technique = ...)] on the enum takes precedence over the default of the mappers class
+            switch (
+                type.Technique is MappingTechnique.AsString or MappingTechnique.AsInteger
+                    ? type.Technique
+                    : mappersClass.EnumMappingTechnique
+            )
             {
                 case MappingTechnique.AsIs:
                     sourceWriter.Write("return reader.GetNullableValue<");

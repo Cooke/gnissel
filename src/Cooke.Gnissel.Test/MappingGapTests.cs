@@ -3,7 +3,6 @@
 using Cooke.Gnissel.AsyncEnumerable;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 using Npgsql;
 
 // ReSharper disable NotAccessedPositionalProperty.Local
@@ -82,17 +81,6 @@ public partial class MappingGapTests : IClassFixture<ClassLifetime<MappingGapTes
         Assert.Equal("Bob", result.Name);
     }
 
-    [Fact]
-    public async Task DbNameIsUsedWhenWriting()
-    {
-        await _db.NonQuery($"INSERT INTO gap_people (id, full_name) VALUES ({1}, {"Bob"})");
-        var people = new Table<Person>(new TableOptions(_db.Options) { Name = "gap_people" });
-        await people.Insert(new Person(2, "Alice", 30, null));
-
-        var names = await _db.Query<string>($"SELECT full_name FROM gap_people ORDER BY id").ToArrayAsync();
-        Assert.Equal(new[] { "Bob", "Alice" }, names);
-    }
-
     // ---- nested complex types ----
 
     [Fact]
@@ -156,11 +144,12 @@ public partial class MappingGapTests : IClassFixture<ClassLifetime<MappingGapTes
     public async Task NullableValueTypeMembersRoundTrip()
     {
         var born = new DateTime(2000, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-        var people = new Table<Person>(new TableOptions(_db.Options) { Name = "gap_people" });
-        await people.Insert(new Person(1, "With", 30, born));
-        await people.Insert(new Person(2, "Without", null, null));
+        int? noAge = null;
+        DateTime? notBorn = null;
+        await _db.NonQuery($"INSERT INTO gap_people (id, full_name, age, born) VALUES (1, 'With', {(int?)30}, {(DateTime?)born})");
+        await _db.NonQuery($"INSERT INTO gap_people (id, full_name, age, born) VALUES (2, 'Without', {noAge}, {notBorn})");
 
-        var read = await people.ToArrayAsync();
+        var read = await _db.Query<Person>($"SELECT * FROM gap_people").ToArrayAsync();
         Assert.Equal(new[] { new Person(1, "With", 30, born), new Person(2, "Without", null, null) }, read.OrderBy(x => x.Id));
     }
 
