@@ -17,7 +17,7 @@ public partial class GeneratorTests
 
                 public class AppDbContext(DbOptions options) : DbContext(options)
                 {
-                    public Table<User> Users { get; } = new(options);
+                    public Query<User> Users => Query<User>($"SELECT * FROM t");
                 }
 
                 [DbMappers]
@@ -175,7 +175,7 @@ public partial class GeneratorTests
 
                 public class AppDbContext(DbOptions options) : DbContext(options)
                 {
-                    public Table<User> Users { get; } = new(options);
+                    public Query<User> Users => Query<User>($"SELECT * FROM t");
                 }
 
                 public static class Usage
@@ -254,13 +254,13 @@ public partial class GeneratorTests
             Prelude
                 + """
                 using System.Threading.Tasks;
-                using Cooke.Gnissel.Queries;
+                using System.Linq;
 
                 public record User(int Id);
 
                 public class AppDbContext(DbOptions options) : DbContext(options)
                 {
-                    public Table<User> Users { get; } = new(options);
+                    public Query<User> Users => Query<User>($"SELECT * FROM t");
                 }
 
                 public static class Usage
@@ -268,12 +268,12 @@ public partial class GeneratorTests
                     public static async Task Run(AppDbContext db)
                     {
                         db.NonQuery($"DELETE FROM users");               // line 18: reported
-                        db.Users.Insert(new User(1));                    // line 19: reported
+                        db.QuerySingleOrDefault<User>($"SELECT 1");      // line 19: reported
                         db.Query<User>($"SELECT 1");                     // line 20: reported
                         db.QuerySingle<int>($"SELECT 1");                // line 21: reported
 
                         await db.NonQuery($"DELETE FROM users");
-                        await db.Users.Insert(new User(1));
+                        await db.QuerySingleOrDefault<User>($"SELECT 1");
                         var later = db.NonQuery($"DELETE FROM users");
                         _ = db.NonQuery($"DELETE FROM users");
                         await db.Batch(later, db.NonQuery($"SELECT 1"));

@@ -1,7 +1,6 @@
 using Cooke.Gnissel;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
-using Cooke.Gnissel.Typed;
 
 // Not a test: this code only has to compile. It exercises the generator, as a real analyzer reference,
 // on the shapes below.
@@ -38,12 +37,8 @@ public static class CompileSample
             return dbContext.Query<T>($"");
         }
 
-        _ = dbContext.Users.Select(x => new { x.Name, x.Age });
-
-        _ = dbContext
-            .Challenges.Join(dbContext.Accounts, (c, a) => c.AccountId == a.Id)
-            .LeftJoin(dbContext.AccountRoles, (_, a, r) => r.AccountId == a.Id)
-            .ToAsyncEnumerable();
+        _ = dbContext.Query<Session>($"SELECT * FROM sessions WHERE settings = {new Settings()}");
+        _ = dbContext.NonQuery($"UPDATE users SET role = {Role.Admin} WHERE name = ANY({new[] { "a" }})");
     }
 }
 
@@ -83,18 +78,7 @@ public record AccountRole(int AccountId, string Role);
 
 public record Session(string Id, Settings Settings);
 
-public class MyDbContext(DbOptions dbOptions) : DbContext(dbOptions)
-{
-    public Table<User> Users { get; } = new(dbOptions);
-
-    public Table<Account> Accounts { get; } = new(dbOptions);
-
-    public Table<Challenge> Challenges { get; } = new(dbOptions);
-
-    public Table<AccountRole> AccountRoles { get; } = new(dbOptions);
-
-    public Table<Session> Sessions { get; } = new(dbOptions);
-}
+public class MyDbContext(DbOptions dbOptions) : DbContext(dbOptions);
 
 [DbMappers]
 [DbMap(typeof(TimeSpan))]

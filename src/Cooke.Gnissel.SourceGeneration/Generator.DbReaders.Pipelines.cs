@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -14,35 +14,28 @@ public partial class Generator
     )
     {
         return initContext
-
             .SyntaxProvider.CreateSyntaxProvider(
+                // Kept narrow on purpose: the transform below needs the semantic model and runs again for
+                // every matching node whenever the compilation changes
                 (node, _) =>
                     node
                         is InvocationExpressionSyntax
                             {
                                 Expression: MemberAccessExpressionSyntax
                                 {
-                                    Name.Identifier.ValueText: "ToArrayAsync"
-                                        or "ToListAsync"
-                                        or "Query"
-                                        or "QuerySingle"
-                                        or "QuerySingleOrDefault"
-                                        or "Select"
-                                        or "ToAsyncEnumerable",
+                                    Name: GenericNameSyntax
+                                    {
+                                        Identifier.ValueText: "Query"
+                                            or "QuerySingle"
+                                            or "QuerySingleOrDefault",
+                                        TypeArgumentList.Arguments.Count: 1,
+                                    },
                                 },
-                            }
-                            or PropertyDeclarationSyntax
-                            {
-                                Type: GenericNameSyntax
-                                {
-                                    Identifier.ValueText: "Table",
-                                    TypeArgumentList.Arguments.Count: 1
-                                }
                             }
                             or AttributeSyntax
                             {
                                 Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
-                                Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
+                                Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax },
                             },
                 (context, ct) =>
                     FindReadType(context, ct) switch
@@ -67,160 +60,61 @@ public partial class Generator
     }
 
     private static ITypeSymbol? FindReadType(GeneratorSyntaxContext context, CancellationToken ct)
-                {
-                    switch (context.Node)
-                    {
-                        case InvocationExpressionSyntax
-                        {
-                            Expression: MemberAccessExpressionSyntax
-                            {
-                                Name.Identifier.ValueText: "ToAsyncEnumerable"
-                            }
-                        } invocation
-                            when context.SemanticModel.GetOperation(invocation, ct)
-                                is IInvocationOperation
-                                {
-                                    Instance.Type: { Name: "Query" or "IQuery" or "TypedQuery" },
-                                    Type: INamedTypeSymbol
-                                    {
-                                        Name: "IAsyncEnumerable",
-                                        TypeArguments: { Length: 1 } typeArguments
-                                    }
-                                }:
-                        {
-                            return typeArguments.Single();
-                        }
-
-                        case InvocationExpressionSyntax
-                        {
-                            Expression: MemberAccessExpressionSyntax memberAccessExpression
-                        } invocation:
-                        {
-                            var operation = context.SemanticModel.GetOperation(invocation, ct);
-                            if (
-                                operation
-                                is not IInvocationOperation
-                                {
-                                    TargetMethod.TypeArguments: { Length: 1 } typeArguments
-                                }
-                            )
-                            {
-                                return null;
-                            }
-
-                            // The anonymous type itself is handled by the anonymous pipeline, but the
-                            // types of its members need regular readers
-                            if (typeArguments[0].IsAnonymousType)
-                            {
-                                return typeArguments[0];
-                            }
-
-                            if (
-                                context
-                                    .SemanticModel.GetTypeInfo(
-                                        memberAccessExpression.Expression,
-                                        ct
-                                    )
-                                    .Type
-                                is not INamedTypeSymbol objectType
-                            )
-                            {
-                                return null;
-                            }
-
-                            if (
-                                objectType.Name != "DbContext"
-                                && objectType.BaseType?.Name != "DbContext"
-                                && objectType.AllInterfaces.All(i => i.Name != "IQuery")
-                            )
-                            {
-                                return null;
-                            }
-
-                            return typeArguments[0];
-                        }
-
-                        case PropertyDeclarationSyntax
-                        {
-                            Type: GenericNameSyntax genericNameSyntax
-                        }:
-                        {
-                            return context
-                                .SemanticModel.GetTypeInfo(
-                                    genericNameSyntax.TypeArgumentList.Arguments[0],
-                                    ct
-                                )
-                                .Type;
-                        }
-
-                        case AttributeSyntax
-                        {
-                            Parent: AttributeListSyntax
-                            {
-                                Parent: TypeDeclarationSyntax typeDeclarationSyntax
-                            }
-                        } attributeSyntax:
-                        {
-                            // [DbMap(typeof(X))] on a mappers class maps X, not the declaring type
-                            if (IsDbMapForOtherType(attributeSyntax))
-                            {
-                                return null;
-                            }
-
-                            return context.SemanticModel.GetDeclaredSymbol(
-                                    typeDeclarationSyntax,
-                                    ct
-                                ) as ITypeSymbol;
-                        }
-
-                        default:
-                            throw new InvalidOperationException("Unexpected node type");
-                    }
-                }
-
-    private static IncrementalValuesProvider<TypeModel> CreateAnonymousTypesProvider(
-        IncrementalGeneratorInitializationContext initContext
-    )
     {
-        return initContext
-
-            .SyntaxProvider.CreateSyntaxProvider(
-                (node, _) =>
-                    node
-                        is InvocationExpressionSyntax
-                        {
-                            Expression: MemberAccessExpressionSyntax
-                            {
-                                Name.Identifier.ValueText: "Select",
-                                Name: not GenericNameSyntax
-                            },
-                            ArgumentList.Arguments.Count: 1
-                        },
-                (context, ct) =>
+        switch (context.Node)
+        {
+            case InvocationExpressionSyntax
+            {
+                Expression: MemberAccessExpressionSyntax memberAccessExpression
+            } invocation:
+            {
+                if (
+                    context.SemanticModel.GetOperation(invocation, ct)
+                    is not IInvocationOperation
+                    {
+                        TargetMethod.TypeArguments: { Length: 1 } typeArguments
+                    }
+                )
                 {
-                    var invocation = (InvocationExpressionSyntax)context.Node;
-                    var operation = context.SemanticModel.GetOperation(invocation, ct);
-                    if (
-                        operation
-                        is not IInvocationOperation
-                        {
-                            TargetMethod.TypeArguments: { Length: 1 } typeArguments
-                        }
-                    )
-                    {
-                        return null;
-                    }
-
-                    var typeArg = typeArguments[0];
-                    if (!typeArg.IsAnonymousType)
-                    {
-                        return null;
-                    }
-
-                    return ModelBuilder.Build(typeArg, context.SemanticModel.Compilation);
+                    return null;
                 }
-            )
-            .Where(x => x != null)
-            .Select((v, _) => v!);
+
+                if (
+                    context.SemanticModel.GetTypeInfo(memberAccessExpression.Expression, ct).Type
+                    is not INamedTypeSymbol objectType
+                )
+                {
+                    return null;
+                }
+
+                for (var type = objectType; type != null; type = type.BaseType)
+                {
+                    if (type.Name == "DbContext")
+                    {
+                        return typeArguments[0];
+                    }
+                }
+
+                return null;
+            }
+
+            case AttributeSyntax
+            {
+                Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax typeDeclarationSyntax }
+            } attributeSyntax:
+            {
+                // [DbMap(typeof(X))] on a mappers class maps X, not the declaring type
+                if (IsDbMapForOtherType(attributeSyntax))
+                {
+                    return null;
+                }
+
+                return context.SemanticModel.GetDeclaredSymbol(typeDeclarationSyntax, ct)
+                    as ITypeSymbol;
+            }
+
+            default:
+                throw new InvalidOperationException("Unexpected node type");
+        }
     }
 }

@@ -1,0 +1,81 @@
+# Transactions
+
+A transaction that spans several round trips keeps a connection checked out and holds its locks until it
+ends. That limits throughput and is the usual cause of deadlocks. Gnissel therefore offers three ways to
+change data atomically. Use the first one that fits.
+
+## 1. A single statement
+
+One statement is always atomic. Instead of reading a row, deciding in code and writing it back, let the
+statement verify what the decision was based on. This is optimistic concurrency: nothing is locked between
+the read and the write, and a conflict is detected when writing.
+
+```csharp
+public record Account(int Id, decimal Balance, int Version);
+
+var account = await db.QuerySingle<Account>($"SELECT * FROM accounts WHERE id = {id}");
+var newBalance = account.Balance - amount;
+
+var updated = await db.NonQuery($"""
+    UPDATE accounts SET balance = {newBalance}, version = version + 1
+    WHERE id = {id} AND version = {account.Version}
+    """);
+if (updated == 0)
+{
+    // The row changed after it was read: reload and retry, or report a conflict to the caller
+}
+```
+
+Often no version column is needed, because the condition itself can be part of the statement:
+
+```csharp
+var reserved = await db.NonQuery(
+    $"UPDATE products SET stock = stock - {quantity} WHERE id = {productId} AND stock >= {quantity}");
+```
+
+## 2. A batch
+
+`Batch` sends several statements in one round trip. They succeed or fail together, and the result is the
+total number of affected rows.
+
+```csharp
+await db.Batch(
+    db.NonQuery($"INSERT INTO orders(id, customer_id) VALUES ({orderId}, {customerId})"),
+    db.NonQuery($"INSERT INTO order_lines(order_id, product_id) VALUES ({orderId}, {productId})"));
+```
+
+A batch cannot use the result of one statement in the next one in code, but SQL can: use a subquery, a CTE
+(`WITH ... INSERT ... RETURNING`) or conditions like the ones above.
+
+`db.Transaction(statement1, statement2)` is the same thing with an explicit transaction around the batch.
+
+## 3. An interactive transaction
+
+Use this when later statements depend on values that must be read inside the transaction and cannot be
+expressed in SQL.
+
+```csharp
+await db.Transaction(async tx =>
+{
+    var balance = await tx.QuerySingle<decimal>($"SELECT balance FROM accounts WHERE id = {id} FOR UPDATE");
+    await tx.NonQuery($"UPDATE accounts SET balance = {balance - amount} WHERE id = {id}");
+});
+```
+
+- Use `tx`, not the outer context, inside the lambda. `tx` runs every statement on the transaction's connection.
+- The transaction is committed when the lambda completes and rolled back when it throws.
+- The lambda can return a value: `var x = await db.Transaction(async tx => ...)`.
+- An isolation level and a cancellation token can be passed:
+  `db.Transaction(async tx => ..., IsolationLevel.Serializable, cancellationToken)`.
+- Calling `Transaction` on a `tx` joins the same transaction; there are no savepoints.
+- Do not run statements in parallel (`Task.WhenAll`) on one transaction.
+- Do no slow work (HTTP calls, user interaction) inside the lambda.
+
+To get your own context type as `tx`, implement `IDbContext<TSelf>`:
+
+```csharp
+public class AppDbContext(DbOptions options) : DbContext(options), IDbContext<AppDbContext>
+{
+    public static AppDbContext Create(DbOptions options) => new(options);
+}
+```

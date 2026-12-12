@@ -14,7 +14,7 @@ namespace Cooke.Gnissel;
 /// <c>db.Query&lt;User&gt;($"SELECT * FROM users WHERE id = {id}")</c>.
 /// </summary>
 /// <remarks>
-/// Derive from this class to add <c>Table&lt;T&gt;</c> properties, and implement
+/// When deriving from this class (for example to add your own query methods), implement
 /// <see cref="IDbContext{TSelf}"/> on the derived class so that <c>Transaction</c> and
 /// <c>WithSessionVariables</c> return the derived type.
 /// </remarks>
@@ -120,7 +120,7 @@ public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
 /// public class AppDbContext(DbOptions options) : DbContext(options), IDbContext&lt;AppDbContext&gt;
 /// {
 ///     public static AppDbContext Create(DbOptions options) => new(options);
-///     public Table&lt;User&gt; Users { get; } = new(options);
+///     public Query&lt;User&gt; UsersOlderThan(int age) => Query&lt;User&gt;($"SELECT * FROM users WHERE age > {age}");
 /// }
 /// </code>
 /// </example>
