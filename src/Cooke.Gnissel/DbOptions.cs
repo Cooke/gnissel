@@ -57,15 +57,15 @@ public class DbOptions
     /// instance per request: <c>options.WithSessionVariables(("app.tenant_id", tenantId))</c>.
     /// </summary>
     /// <remarks>
-    /// The given variables replace any session variables already configured; they are not added to them.
-    /// Pass all variables in one call.
+    /// The variables are added to the session variables already configured. A variable with the same name as
+    /// an existing one replaces it. Use <see cref="WithoutSessionVariables"/> to start from none.
     /// </remarks>
     public DbOptions WithSessionVariables(params SessionVariable[] variables)
     {
         ArgumentNullException.ThrowIfNull(variables);
         Validate(variables);
         var copy = (SessionVariable[])variables.Clone();
-        return new(DbAdapter, MapperProvider, DbConnector, () => copy);
+        return WithSessionVariables(() => copy);
     }
 
     /// <summary>
@@ -75,11 +75,49 @@ public class DbOptions
     /// no tenant is available if statements must never run without one; returning an empty list executes the
     /// statement without setting any variables.
     /// </summary>
-    /// <remarks>The provider replaces any session variables already configured.</remarks>
+    /// <remarks>
+    /// The variables are added to the session variables already configured. A variable with the same name as
+    /// an existing one replaces it. Use <see cref="WithoutSessionVariables"/> to start from none.
+    /// </remarks>
     public DbOptions WithSessionVariables(Func<IReadOnlyList<SessionVariable>> provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        return new(DbAdapter, MapperProvider, DbConnector, provider);
+        var existing = _sessionVariablesProvider;
+        return new(
+            DbAdapter,
+            MapperProvider,
+            DbConnector,
+            existing is null ? provider : () => Merge(existing(), provider())
+        );
+    }
+
+    private static IReadOnlyList<SessionVariable> Merge(
+        IReadOnlyList<SessionVariable>? existing,
+        IReadOnlyList<SessionVariable>? added
+    )
+    {
+        // Null is reported by RenderSessionVariables
+        if (existing is null || added is null)
+        {
+            return null!;
+        }
+
+        var result = new List<SessionVariable>(existing.Count + added.Count);
+        result.AddRange(existing);
+        foreach (var variable in added)
+        {
+            var index = result.FindIndex(x => x.Name == variable.Name);
+            if (index >= 0)
+            {
+                result[index] = variable;
+            }
+            else
+            {
+                result.Add(variable);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Returns a copy of the options without session variables.</summary>

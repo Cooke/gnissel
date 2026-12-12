@@ -137,8 +137,9 @@ var users = await tenantDb.Query<User>($"SELECT * FROM users").ToArrayAsync(); /
 await tenantDb.NonQuery($"INSERT INTO users(name) VALUES ({name})");            // tenant_id is defaulted
 ```
 
-`WithSessionVariables` replaces any variables already set on the context. Set several in one call:
-`db.WithSessionVariables(Session.TenantId.Set(tenantId), Session.ActorId.Set(actorId))`.
+`WithSessionVariables` adds to the variables already set on the context (same name: the new value wins), so
+`tenantDb.WithSessionVariables(Session.ActorId.Set(actorId))` keeps the tenant. `WithoutSessionVariables()`
+removes them all.
 
 In ASP.NET Core register the context with `AddGnissel` (namespace `Microsoft.Extensions.DependencyInjection`,
 package `Cooke.Gnissel.Npgsql`). With a session variable callback the injected context is scoped and tenant

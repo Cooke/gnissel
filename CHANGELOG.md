@@ -11,7 +11,13 @@
 
 - `GNISSEL006` (warning): a queried type is private and no `[DbMappers]` class can access it. Previously this
   was only noticed at run time ("No reader found").
-- Documented that `WithSessionVariables` replaces the variables already set on a context.
+
+### Changed
+
+- `WithSessionVariables` adds to the session variables already set on the context or options instead of
+  replacing them; a variable with the same name gets the new value. Previously
+  `tenantDb.WithSessionVariables(actor)` silently dropped the tenant. Call `WithoutSessionVariables()` first
+  to start from none.
 
 ## 0.14.1
 

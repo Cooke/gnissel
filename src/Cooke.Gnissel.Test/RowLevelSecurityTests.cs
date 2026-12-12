@@ -213,6 +213,28 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
     }
 
     [Fact]
+    public async Task SessionVariablesAreAddedToTheExistingOnes()
+    {
+        var db = _db.WithSessionVariables(Tenant(TenantA), new SessionVariable("app.user", "alice"))
+            .WithSessionVariables(new SessionVariable("app.user", "bob"))
+            .WithSessionVariables(() => [new SessionVariable("app.note", "n")]);
+        var result = await db.QuerySingle<(string Tenant, string User, string Note)>(
+            $"SELECT current_setting('app.tenant_id'), current_setting('app.user'), current_setting('app.note')"
+        );
+        Assert.Equal((TenantA.ToString(), "bob", "n"), result);
+        Assert.Equal(new[] { "a1", "a2" }, await TitlesAsync(db));
+    }
+
+    [Fact]
+    public async Task WithoutSessionVariablesStartsFromNone()
+    {
+        var db = _db.WithSessionVariables(Tenant(TenantA))
+            .WithoutSessionVariables()
+            .WithSessionVariables(new SessionVariable("app.user", "alice"));
+        Assert.Empty(await TitlesAsync(db));
+    }
+
+    [Fact]
     public async Task SessionVariableValueIsParameterized()
     {
         var evil = "x'; DROP TABLE rls_docs; --";
