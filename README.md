@@ -8,7 +8,7 @@ Entity Framework.
 - Thread safe database context (can be used as a singleton)
 - Async enumerable interface
 - Batching, transactions and migrations
-- Bulk import with PostgreSQL binary COPY
+- Many rows in one statement (`unnest`) and bulk import with binary COPY (PostgreSQL)
 - No query builder, no change tracking, no navigation properties
 
 Requires .NET 11. The core package is database agnostic; currently a PostgreSQL adapter exists
@@ -73,13 +73,17 @@ given with a format specifier: `{json:jsonb}`.
 int affectedRows = await dbContext.NonQuery($"INSERT INTO users(name) VALUES({name})");
 ```
 
-#### Bulk import (PostgreSQL)
+#### Many rows (PostgreSQL)
 
 ```csharp
+// One statement, one array parameter per column (works with row level security and ON CONFLICT)
+await dbContext.NonQuery($"INSERT INTO users (id, name) SELECT * FROM {Sql.Unnest(users)}");
+
+// Binary COPY for large imports
 ulong imported = await dbContext.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
 ```
 
-Many times faster than `INSERT` for thousands of rows; see
+Many times faster than one `INSERT` per row; see
 [inserting many rows](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md#inserting-many-rows).
 
 #### Several types per row
@@ -101,6 +105,9 @@ var names = await dbContext.Query<string>($"SELECT name FROM {Sql.Id("users")}")
 // SQL fragments compose and keep their parameters
 Sql filter = $"age > {minAge}";
 var adults = await dbContext.Query<User>($"SELECT * FROM users WHERE {filter}").ToArrayAsync();
+
+// Conditional pieces (a conditional expression of interpolated strings would be a string)
+var users = await dbContext.Query<User>($"SELECT * FROM users WHERE {Sql.When(onlyActive, $"active", $"true")}").ToArrayAsync();
 
 // Raw injection, never use with user input
 var raw = await dbContext.Query<string>($"SELECT name FROM {Sql.Inject("users")}").ToArrayAsync();

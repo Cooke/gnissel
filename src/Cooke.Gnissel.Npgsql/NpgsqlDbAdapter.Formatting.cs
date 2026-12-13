@@ -53,6 +53,10 @@ public partial class NpgsqlDbAdapter
                     parameterWriter.Parameters.Add(p.Value);
                     break;
 
+                case NpgsqlFragment fragment:
+                    fragment.Render(sb, parameterWriter.Parameters, options);
+                    break;
+
                 default:
                     throw new NotSupportedException(
                         $"SQL fragment of type {fragments[i].GetType()} is not supported"
@@ -88,14 +92,14 @@ public partial class NpgsqlDbAdapter
         return new RenderedSql(sb.ToString(), parameters);
     }
 
-    private static void AppendPlaceholder(StringBuilder sb, int position)
+    internal static void AppendPlaceholder(StringBuilder sb, int position)
     {
         sb.Append('$');
         sb.Append(position.ToString(CultureInfo.InvariantCulture));
     }
 
     // Identifiers are always quoted: this handles reserved words (user, order), upper case and special characters.
-    private static void AppendIdentifier(StringBuilder sb, string identifier)
+    internal static void AppendIdentifier(StringBuilder sb, string identifier)
     {
         if (identifier.Contains('\0'))
         {

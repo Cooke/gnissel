@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Data.Common;
 using System.Text.RegularExpressions;
-using Cooke.Gnissel.Services.Implementations;
 using Npgsql;
 
 namespace Cooke.Gnissel.Npgsql;
@@ -99,19 +98,28 @@ public static partial class NpgsqlCopyExtensions
         // Rendered first: a provider that throws (no tenant) must prevent the import before any work is done
         var sessionSql = options.RenderSessionVariables();
 
+        // A command of the connector tells where statements run: inside Transaction(...) it is bound to the
+        // transaction's connection, otherwise it has none. Asking the connector (and not checking its type) also
+        // works through connectors that wrap another, and carries their command timeout.
         NpgsqlConnection connection;
         DbTransaction? transaction;
+        int timeout;
         var ownsConnection = false;
-        if (options.DbConnector is FixedConnectionDbConnector fixedConnector)
+        var probe = options.DbConnector.CreateCommand();
+        await using (probe.ConfigureAwait(false))
         {
-            connection = AsNpgsql(fixedConnector.Connection);
-            transaction = fixedConnector.Transaction;
-        }
-        else
-        {
-            connection = AsNpgsql(options.DbConnector.CreateConnection());
-            transaction = null;
-            ownsConnection = true;
+            timeout = probe.CommandTimeout;
+            if (BoundConnection(probe) is { } bound)
+            {
+                connection = AsNpgsql(bound);
+                transaction = probe.Transaction;
+            }
+            else
+            {
+                connection = AsNpgsql(options.DbConnector.CreateConnection());
+                transaction = null;
+                ownsConnection = true;
+            }
         }
 
         DbTransaction? ownTransaction = null;
@@ -137,7 +145,10 @@ public static partial class NpgsqlCopyExtensions
                     sessionSql.CommandText,
                     connection,
                     (NpgsqlTransaction)transaction
-                );
+                )
+                {
+                    CommandTimeout = timeout,
+                };
                 command.Parameters.AddRange(sessionSql.Parameters);
                 try
                 {
@@ -155,6 +166,7 @@ public static partial class NpgsqlCopyExtensions
                 .ConfigureAwait(false);
             await using (importer.ConfigureAwait(false))
             {
+                importer.Timeout = TimeSpan.FromSeconds(timeout);
                 // Disposing the importer without completing it cancels the import
                 await writeRows(importer, writer.Write, new RowBuffer(), cancellationToken)
                     .ConfigureAwait(false);
@@ -179,6 +191,19 @@ public static partial class NpgsqlCopyExtensions
             {
                 await connection.DisposeAsync().ConfigureAwait(false);
             }
+        }
+    }
+
+    private static DbConnection? BoundConnection(DbCommand command)
+    {
+        try
+        {
+            return command.Connection;
+        }
+        catch (NotSupportedException)
+        {
+            // A command of a data source (a pooled connector) has no connection of its own
+            return null;
         }
     }
 

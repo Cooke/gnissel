@@ -53,7 +53,8 @@ deliberately (it decides the minimum compiler version for consumers of the gener
 1. **Cooke.Gnissel** - database agnostic core
    - `DbContext`: `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>`, `NonQuery`, `Batch`, `Transaction`, `Migrate`
    - `Sql`: interpolated string handler; fragments `Literal`, `Identifier`, `Parameter<T>`,
-     `RuntimeTypedParameter`, `DbParameterContainer`. A `Sql` interpolated into another is composed
+     `RuntimeTypedParameter`, `DbParameterContainer`, and adapter defined fragments (`AppendFragment`). A `Sql`
+     interpolated into another is composed; `Sql.When` chooses between two pieces
    - `Internals/DbExecutor`: the single place where commands are executed
    - Abstractions: `IDbAdapter`, `IDbConnector`, `IMapperProvider`, `IObjectReaderProvider`,
      `IObjectWriterProvider`, `IDbNameProvider`
@@ -63,6 +64,9 @@ deliberately (it decides the minimum compiler version for consumers of the gener
    - `NpgsqlDbAdapter.Migration.cs`: migrations (advisory lock, one transaction per migration)
    - `NpgsqlCopyExtensions.cs`: `db.Copy(sql, rows)`, binary COPY import through the generated writer of the
      row type (the generator discovers the type from `Copy` calls)
+   - `NpgsqlSqlExtensions.cs`: PostgreSQL fragments as static extension members of `Sql` (`Sql.Unnest(rows)`:
+     one array parameter per column through the generated writer). They derive from `NpgsqlFragment` and are
+     rendered by `NpgsqlDbAdapter.RenderSql`
    - `SessionVariable.cs`: `SessionVariable<T>` (`Set` for the application, `Current` for RLS DDL). Policies
      are written as plain SQL by the user; the library deliberately has no DDL helper
    - `GnisselServiceCollectionExtensions.cs`: `AddGnissel<TContext>` (singleton, or scoped with session variables)
@@ -75,7 +79,7 @@ deliberately (it decides the minimum compiler version for consumers of the gener
      are joined in after the generation step (`MappersClassLocation`)
    - `Generator.DbReaders.Pipelines.cs` / `Generator.DbWriters.Pipelines.cs`: type discovery. The syntax
      predicates are deliberately narrow (generic `Query`/`QuerySingle`/`QuerySingleOrDefault` calls, `NonQuery`,
-     `Copy`, `[DbMap]`), because the semantic transform reruns for every matching node on each compilation change
+     `Copy`, `Unnest`, `[DbMap]`), because the semantic transform reruns for every matching node on each compilation change
    - `Generator.DbReaders.Reader*.cs`, `Generator.DbWriters.Writer*.cs`: code generation
    - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)

@@ -42,7 +42,7 @@ public partial class GeneratorTests
     }
 
     [Fact]
-    public void GeneratesWritersForCopyRowTypes()
+    public void GeneratesWritersForCopyAndUnnestRowTypes()
     {
         var result = Run(
             Prelude
@@ -52,6 +52,7 @@ public partial class GeneratorTests
 
                 public record User(int Id, string Name);
                 public record Event(long Id, string Kind);
+                public record Tag(int Id, string Label);
 
                 public static class Usage
                 {
@@ -59,6 +60,7 @@ public partial class GeneratorTests
                     {
                         await db.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
                         await db.Copy($"COPY events (id, kind) FROM STDIN (FORMAT BINARY)", events);
+                        await db.NonQuery($"INSERT INTO tags SELECT * FROM {Sql.Unnest(new List<Tag>())}");
                     }
 
                     // Not a Gnissel method: no writer
@@ -75,6 +77,7 @@ public partial class GeneratorTests
         AssertNoErrors(result);
         Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.User."));
         Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Event."));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Tag."));
         Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.Uri"));
     }
 

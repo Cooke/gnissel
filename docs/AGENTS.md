@@ -75,9 +75,15 @@ var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").To
 // Several statements in one round trip (atomic)
 await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
 
-// Many rows (PostgreSQL, using Cooke.Gnissel.Npgsql): binary COPY, columns in the order of the record's members.
-// Not allowed on tables with row level security (use INSERT ... SELECT * FROM unnest({ids}, {names}) there).
+// Many rows in one statement (PostgreSQL, using Cooke.Gnissel.Npgsql): one array parameter per column, columns in
+// the order of the record's members. Works with row level security, ON CONFLICT and RETURNING.
+await db.NonQuery($"INSERT INTO users (id, name) SELECT * FROM {Sql.Unnest(users)}");
+
+// Large imports: binary COPY. Not allowed on tables with row level security.
 ulong imported = await db.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
+
+// A conditional piece of SQL (cond ? $"a" : $"b" is a string in C#, not Sql)
+var users = await db.Query<User>($"SELECT * FROM users WHERE {Sql.When(onlyActive, $"active", $"true")}").ToArrayAsync();
 ```
 
 ## Atomic changes: prefer one statement or a batch
@@ -199,5 +205,5 @@ There is no insert/update helper for objects: write the statement and pass the m
 | `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |
 | `TContext must implement IDbContext<TContext>` | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
 | `ArgumentException` from `Copy` about column order | List the COPY columns in the order of the row type's members (constructor/properties). |
-| `COPY FROM not supported with row-level security` | PostgreSQL limitation: insert with `INSERT ... SELECT * FROM unnest({ids}, {names})` instead. |
+| `COPY FROM not supported with row-level security` | PostgreSQL limitation: insert with `INSERT ... SELECT * FROM {Sql.Unnest(rows)}` instead. |
 | Tenant sees no rows | The context was not created with `WithSessionVariables`, or the value does not match the column type. |
