@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `db.Copy(sql, rows)` in `Cooke.Gnissel.Npgsql`: bulk import with binary `COPY ... FROM STDIN`, written by the
+  generated writer of the row type. Accepts `IEnumerable<T>` and `IAsyncEnumerable<T>`, works inside
+  `Transaction(...)` and applies session variables. Columns listed in another order than the type's members
+  are rejected. See [performance](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md#inserting-many-rows).
+- Benchmark `InsertRows`: COPY compared with `unnest`, `Batch`, one statement per row and Dapper.
+
 ## 0.15.0
 
 The first release on NuGet since 0.14.0: it also contains the changes listed under 0.14.1. The 0.14.1

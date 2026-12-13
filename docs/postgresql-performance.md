@@ -9,7 +9,48 @@ with each statement:
 - Send statements that belong together in one round trip: `db.Batch(...)`
   (see [transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md)).
 - Prefer one statement or a batch to an interactive transaction, which holds a connection across round trips.
+- Insert many rows with `db.Copy(...)` (binary COPY, [below](#inserting-many-rows)).
 - Consider prepared statements (below).
+
+## Inserting many rows
+
+`db.Copy(...)` (in `Cooke.Gnissel.Npgsql`) imports rows with PostgreSQL's binary `COPY ... FROM STDIN`. The rows
+are written by the generated writer of the row type, one value per column in the order of the type's members:
+
+```csharp
+public record NewUser(int Id, string Name, int Age, string? Email);
+
+ulong imported = await db.Copy(
+    $"COPY users (id, name, age, email) FROM STDIN (FORMAT BINARY)",
+    users // IEnumerable<NewUser> or IAsyncEnumerable<NewUser>
+);
+```
+
+- The import is atomic: if it fails or the rows throw, nothing is inserted.
+- Inside `db.Transaction(...)` it is part of the transaction. Session variables are applied (in a transaction
+  of their own outside `Transaction(...)`), for example for column defaults that read `current_setting`.
+- A column list in another order than the type's members is rejected before anything is sent.
+- The statement cannot have parameters; interpolate `Sql.Id(...)` for dynamic names.
+- PostgreSQL does not allow COPY into a table with row level security, and COPY has no `ON CONFLICT`. Use
+  `INSERT ... SELECT * FROM unnest({ids}, {names}, ...)` there: one statement with one array parameter per
+  column.
+
+Inserting 4 columns (`InsertRows` benchmark, PostgreSQL in a local container, so the round trip is far
+shorter than over a network; mean of 20 iterations):
+
+| Method | 100 rows | 1 000 rows | 10 000 rows |
+| --- | ---: | ---: | ---: |
+| Npgsql binary COPY, hand written | 1.5 ms | 6.7 ms | 11.3 ms |
+| `db.Copy(...)` | 1.5 ms | 7.9 ms | 12.0 ms |
+| `INSERT ... SELECT * FROM unnest(...)`, one statement | 1.1 ms | 4.8 ms | 17.7 ms |
+| `db.Batch(...)` with one `INSERT` per row, one round trip | 2.7 ms | 19.4 ms | 126.6 ms |
+| One `INSERT` per row in a transaction (Gnissel) | 20.7 ms | 159.2 ms | 1 558 ms |
+| One `INSERT` per row in a transaction (Dapper) | 24.1 ms | 162.8 ms | 1 538 ms |
+
+`db.Copy` allocates about 10 KB per import regardless of the number of rows. Up to a few thousand rows
+`unnest` is as fast or faster and also works with `ON CONFLICT`, `RETURNING` and row level security; COPY is
+the choice for large imports. One statement per row costs a round trip each: 14 to 130 times slower than COPY
+even against a local database.
 
 ## Prepared statements (opt-in)
 

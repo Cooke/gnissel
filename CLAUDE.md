@@ -61,6 +61,8 @@ deliberately (it decides the minimum compiler version for consumers of the gener
 2. **Cooke.Gnissel.Npgsql** - PostgreSQL adapter
    - `NpgsqlDbAdapter.Formatting.cs`: SQL rendering (`$1`, quoted identifiers) and session variables (`set_config`)
    - `NpgsqlDbAdapter.Migration.cs`: migrations (advisory lock, one transaction per migration)
+   - `NpgsqlCopyExtensions.cs`: `db.Copy(sql, rows)`, binary COPY import through the generated writer of the
+     row type (the generator discovers the type from `Copy` calls)
    - `SessionVariable.cs`: `SessionVariable<T>` (`Set` for the application, `Current` for RLS DDL). Policies
      are written as plain SQL by the user; the library deliberately has no DDL helper
    - `GnisselServiceCollectionExtensions.cs`: `AddGnissel<TContext>` (singleton, or scoped with session variables)
@@ -73,7 +75,7 @@ deliberately (it decides the minimum compiler version for consumers of the gener
      are joined in after the generation step (`MappersClassLocation`)
    - `Generator.DbReaders.Pipelines.cs` / `Generator.DbWriters.Pipelines.cs`: type discovery. The syntax
      predicates are deliberately narrow (generic `Query`/`QuerySingle`/`QuerySingleOrDefault` calls, `NonQuery`,
-     `[DbMap]`), because the semantic transform reruns for every matching node on each compilation change
+     `Copy`, `[DbMap]`), because the semantic transform reruns for every matching node on each compilation change
    - `Generator.DbReaders.Reader*.cs`, `Generator.DbWriters.Writer*.cs`: code generation
    - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)
@@ -97,7 +99,8 @@ db.Query<T>(sql)
 **Session variables / row level security:** `DbOptions.WithSessionVariables(...)` makes `DbExecutor` send the
 adapter's session variable statement as the first command of a batch (implicit transaction, one round trip,
 safe with connection pooling). Every execution path must go through `DbExecutor` — never create commands
-directly from the connector, or the tenant context is silently skipped.
+directly from the connector, or the tenant context is silently skipped. The one exception is `COPY`
+(`NpgsqlCopyExtensions.cs`), which cannot be batched: it applies the session variables itself in a transaction.
 
 **Transactions:** `db.Transaction(async tx => ...)` (in `DbContextExtensions`) clones the context via
 `IDbContext<TSelf>.Create(DbOptions)` with a `FixedConnectionDbConnector` bound to the transaction.

@@ -17,7 +17,7 @@ public abstract class BenchmarkBase
     protected DbContext PreparingDb = null!;
 
     [GlobalSetup]
-    public void Setup()
+    public virtual void Setup()
     {
         DataSource = Database.CreateDataSource();
         Db = new DbContext(new NpgsqlDbAdapter(DataSource), new Mappers(new SnakeCaseDbNameProvider()));
@@ -188,5 +188,116 @@ public class Update : BenchmarkBase
             "UPDATE counters SET value = @value, note = @note WHERE id = 1",
             new { value = _value, note = _note }
         );
+    }
+}
+
+/// <summary>
+/// Inserting many rows: binary COPY compared with the other ways of inserting. The table is emptied before
+/// every iteration, so each iteration measures one insert of <see cref="Rows"/> rows.
+/// </summary>
+[WarmupCount(2)]
+[IterationCount(20)]
+public class InsertRows : BenchmarkBase
+{
+    [Params(100, 1_000, 10_000)]
+    public int Rows;
+
+    private NewUser[] _users = [];
+
+    public override void Setup()
+    {
+        base.Setup();
+        _users = Enumerable
+            .Range(1, Rows)
+            .Select(i => new NewUser(i, "User " + i, 20 + i % 50, i % 3 == 0 ? null : $"user{i}@example.com"))
+            .ToArray();
+    }
+
+    [IterationSetup]
+    public void Truncate()
+    {
+        using var command = DataSource.CreateCommand("TRUNCATE inserted_users");
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Hand written binary COPY with Npgsql.</summary>
+    [Benchmark(Baseline = true)]
+    public async Task<ulong> Npgsql()
+    {
+        await using var connection = await DataSource.OpenConnectionAsync();
+        await using var importer = await connection.BeginBinaryImportAsync(
+            "COPY inserted_users (id, name, age, email) FROM STDIN (FORMAT BINARY)"
+        );
+        foreach (var user in _users)
+        {
+            await importer.StartRowAsync();
+            await importer.WriteAsync(user.Id);
+            await importer.WriteAsync(user.Name);
+            await importer.WriteAsync(user.Age);
+            await importer.WriteAsync(user.Email);
+        }
+
+        return await importer.CompleteAsync();
+    }
+
+    [Benchmark]
+    public async Task<ulong> GnisselCopy() =>
+        await Db.Copy($"COPY inserted_users (id, name, age, email) FROM STDIN (FORMAT BINARY)", _users);
+
+    /// <summary>One INSERT with one array parameter per column.</summary>
+    [Benchmark]
+    public async Task<int> GnisselUnnest()
+    {
+        var ids = new int[_users.Length];
+        var names = new string[_users.Length];
+        var ages = new int[_users.Length];
+        var emails = new string?[_users.Length];
+        for (var i = 0; i < _users.Length; i++)
+        {
+            (ids[i], names[i], ages[i], emails[i]) = _users[i];
+        }
+
+        return await Db.NonQuery(
+            $"INSERT INTO inserted_users (id, name, age, email) SELECT * FROM unnest({ids}, {names}, {ages}, {emails})"
+        );
+    }
+
+    /// <summary>One INSERT per row, all sent in one round trip.</summary>
+    [Benchmark]
+    public async Task<int> GnisselBatch() =>
+        await Db.Batch(
+            _users.Select(u =>
+                Db.NonQuery(
+                    $"INSERT INTO inserted_users (id, name, age, email) VALUES ({u.Id}, {u.Name}, {u.Age}, {u.Email})"
+                )
+            )
+        );
+
+    /// <summary>One INSERT and one round trip per row, in a transaction.</summary>
+    [Benchmark]
+    public async Task GnisselPerRow() =>
+        await Db.Transaction(async tx =>
+        {
+            foreach (var u in _users)
+            {
+                await tx.NonQuery(
+                    $"INSERT INTO inserted_users (id, name, age, email) VALUES ({u.Id}, {u.Name}, {u.Age}, {u.Email})"
+                );
+            }
+        });
+
+    /// <summary>Dapper executes the INSERT once per row (one round trip each), in a transaction.</summary>
+    [Benchmark]
+    public async Task<int> Dapper()
+    {
+        await using var connection = await DataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var count = await connection.ExecuteAsync(
+            "INSERT INTO inserted_users (id, name, age, email) VALUES (@Id, @Name, @Age, @Email)",
+            _users,
+            transaction
+        );
+        await transaction.CommitAsync();
+        return count;
     }
 }
