@@ -66,25 +66,45 @@ await db.Transaction(async tx =>
 - The transaction is committed when the lambda completes and rolled back when it throws.
 - The lambda can return a value: `var x = await db.Transaction(async tx => ...)`.
 - An isolation level and a cancellation token can be passed:
-  `db.Transaction(async tx => ..., IsolationLevel.Serializable, cancellationToken)`.
+  `db.Transaction(async tx => ..., IsolationLevel.Serializable, cancellationToken)`. For read only and
+  deferrable transactions, see [below](#isolation-level-and-read-only).
 - `Transaction` works on any context. On a derived context that does not implement `IDbContext<TSelf>`
   (below), `tx` is a plain `DbContext` with the same options.
 - Calling `Transaction` on a `tx` joins the same transaction; there are no savepoints.
 - Do not run statements in parallel (`Task.WhenAll`) on one transaction.
 - Do no slow work (HTTP calls, user interaction) inside the lambda.
 
-Several reads that must see one consistent state, while others write, belong in one `REPEATABLE READ`
-transaction. `SET TRANSACTION READ ONLY` makes sure it writes nothing (PostgreSQL):
+## Isolation level and read only
+
+The second argument is a `TransactionOptions`: an isolation level, `ReadOnly` and `Deferrable`. An
+`IsolationLevel` converts to it, and the reasonable combinations are ready made:
+
+| `TransactionOptions.` | Starts | Use for |
+| --- | --- | --- |
+| `ReadCommitted` | `READ COMMITTED` (PostgreSQL's default) | Ordinary work |
+| `RepeatableRead` | `REPEATABLE READ` | Reads and writes that must see one snapshot |
+| `Serializable` | `SERIALIZABLE` | As if transactions ran one at a time; retry on serialization failures |
+| `ReadOnlyReadCommitted` | `READ COMMITTED, READ ONLY` | Reads that must not write |
+| `ReadOnlyRepeatableRead` | `REPEATABLE READ, READ ONLY` | Several reads of one consistent state while others write: reports, exports |
+| `ReadOnlySerializable` | `SERIALIZABLE, READ ONLY` | Reads next to serializable writers |
+| `ReadOnlySerializableDeferrable` | `SERIALIZABLE, READ ONLY, DEFERRABLE` | Long reports and backups: may wait briefly at the start, then never fails with a serialization error (PostgreSQL) |
 
 ```csharp
 var report = await db.Transaction(async tx =>
 {
-    await tx.NonQuery($"SET TRANSACTION READ ONLY");
     var orders = await tx.Query<Order>($"SELECT * FROM orders").ToArrayAsync();
     var total = await tx.QuerySingle<decimal>($"SELECT sum(total) FROM orders");
     return new Report(orders, total);
-}, IsolationLevel.RepeatableRead);
+}, TransactionOptions.ReadOnlyRepeatableRead);
+
+// Any other combination
+await db.Transaction(async tx => ..., new TransactionOptions(IsolationLevel.Serializable) { ReadOnly = true });
 ```
+
+- A read only transaction rejects every statement that writes (`25006 read_only_sql_transaction`).
+- The access mode is sent with `BEGIN` as the transaction's first statement (PostgreSQL:
+  `SET TRANSACTION READ ONLY, DEFERRABLE`), before the session variables. It costs one round trip.
+- Calling `Transaction` on a `tx` joins the outer transaction and ignores the options.
 
 To get your own context type as `tx`, implement `IDbContext<TSelf>`:
 

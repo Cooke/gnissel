@@ -111,7 +111,9 @@ directly from the connector, or the tenant context is silently skipped. The one 
 
 **Transactions:** `db.Transaction(async tx => ...)` (in `DbContextExtensions`) clones the context via
 `IDbContext<TSelf>.Create(DbOptions)` (a plain `DbContext` for derived contexts without it) with a
-`FixedConnectionDbConnector` bound to the transaction.
+`FixedConnectionDbConnector` bound to the transaction. `TransactionOptions` (an `IsolationLevel` converts to it)
+adds `ReadOnly`/`Deferrable`: the adapter renders `IDbAdapter.RenderTransactionMode`, sent as the first statement
+without session variables (`DEFERRABLE` fails after a query).
 
 **Command timeout:** `DbOptions.WithCommandTimeout` is applied by `DbExecutor` to every command and batch (and by
 `Copy`); `WithConnector` and the other `With*` copies keep it.

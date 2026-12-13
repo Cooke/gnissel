@@ -92,6 +92,18 @@ public partial class NpgsqlDbAdapter
         return new RenderedSql(sb.ToString(), parameters);
     }
 
+    public RenderedSql RenderTransactionMode(TransactionOptions options) =>
+        new(
+            (options.ReadOnly, options.Deferrable) switch
+            {
+                (true, true) => "SET TRANSACTION READ ONLY, DEFERRABLE",
+                (true, false) => "SET TRANSACTION READ ONLY",
+                (false, true) => "SET TRANSACTION DEFERRABLE",
+                _ => throw new ArgumentException("The transaction has no access mode to set", nameof(options)),
+            },
+            []
+        );
+
     internal static void AppendPlaceholder(StringBuilder sb, int position)
     {
         sb.Append('$');

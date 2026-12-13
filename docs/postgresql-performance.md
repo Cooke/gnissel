@@ -53,7 +53,8 @@ ulong imported = await db.Copy(
 - A column list in another order than the type's members is rejected before anything is sent.
 - The statement cannot have parameters; interpolate `Sql.Id(...)` for dynamic names.
 - PostgreSQL does not allow COPY into a table with row level security, and COPY has no `ON CONFLICT`. Use
-  `Sql.Unnest(rows)` there.
+  `Sql.Unnest(rows)` there, or COPY into a temporary table and `INSERT ... SELECT` from it in the same
+  transaction ([row level security](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-row-level-security.md#importing-many-rows)).
 
 Inserting 4 columns (`InsertRows` benchmark, PostgreSQL in a local container, so the round trip is far
 shorter than over a network; mean of 20 iterations):

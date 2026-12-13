@@ -78,16 +78,18 @@ await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
 // A long batch: wait longer than the default 30 s on the client
 await db.WithCommandTimeout(TimeSpan.FromMinutes(10)).Batch(statements);
 
-// Reads that must see one consistent state
+// Reads that must see one consistent state. Also: TransactionOptions.Serializable, ReadOnlySerializable,
+// ReadOnlySerializableDeferrable, ..., or new TransactionOptions(level) { ReadOnly = true, Deferrable = true }
 var (orders, total) = await db.Transaction(async tx => (
     await tx.Query<Order>($"SELECT * FROM orders").ToArrayAsync(),
-    await tx.QuerySingle<decimal>($"SELECT sum(total) FROM orders")), IsolationLevel.RepeatableRead);
+    await tx.QuerySingle<decimal>($"SELECT sum(total) FROM orders")), TransactionOptions.ReadOnlyRepeatableRead);
 
 // Many rows in one statement (PostgreSQL, using Cooke.Gnissel.Npgsql): one array parameter per column, columns in
 // the order of the record's members. Works with row level security, ON CONFLICT and RETURNING.
 await db.NonQuery($"INSERT INTO users (id, name) SELECT * FROM {Sql.Unnest(users)}");
 
-// Large imports: binary COPY. Not allowed on tables with row level security.
+// Large imports: binary COPY. Not allowed on tables with row level security: COPY into a temporary table
+// and INSERT ... SELECT from it in one transaction (docs/postgresql-row-level-security.md).
 ulong imported = await db.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
 ```
 
@@ -211,5 +213,6 @@ There is no insert/update helper for objects: write the statement and pass the m
 | `TContext must implement IDbContext<TContext>` (`WithSessionVariables`, `WithCommandTimeout`), or `tx` is a `DbContext` instead of the derived type | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
 | `Exception while reading from stream` / `TimeoutException` on a long batch | The client's 30 s default; use `db.WithCommandTimeout(...)`. |
 | `ArgumentException` from `Copy` about column order | List the COPY columns in the order of the row type's members (constructor/properties). |
-| `COPY FROM not supported with row-level security` | PostgreSQL limitation: insert with `INSERT ... SELECT * FROM {Sql.Unnest(rows)}` instead. |
+| `COPY FROM not supported with row-level security` | PostgreSQL limitation: `INSERT ... SELECT * FROM {Sql.Unnest(rows)}`, or COPY into a `TEMP` table and `INSERT ... SELECT` from it in one `Transaction`. |
+| `cannot execute INSERT in a read-only transaction` | The transaction was started with `ReadOnly`; use options without it for writes. |
 | Tenant sees no rows | The context was not created with `WithSessionVariables`, or the value does not match the column type. |

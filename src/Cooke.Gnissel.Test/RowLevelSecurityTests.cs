@@ -688,6 +688,58 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
         }
     }
 
+    // ---- COPY ----
+
+    [Fact]
+    public async Task CopyIntoATableWithPoliciesIsRefused()
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(async () =>
+            await _db.WithSessionVariables(Tenant(TenantA))
+                .Copy($"COPY rls_docs (id, title) FROM STDIN (FORMAT BINARY)", [new NewDoc(10, "x")])
+        );
+
+        Assert.Equal(PostgresErrorCodes.FeatureNotSupported, exception.SqlState);
+    }
+
+    [Fact]
+    public async Task CopyThroughATemporaryTableAppliesThePolicies()
+    {
+        // As in docs/postgresql-row-level-security.md: COPY into a temporary table without policies, then one
+        // INSERT ... SELECT, which the policies check, in the same transaction
+        var rows = Enumerable.Range(10, 1000).Select(i => new NewDoc(i, $"imported {i}")).ToArray();
+        var inserted = await _db.WithSessionVariables(Tenant(TenantA))
+            .Transaction(async tx =>
+            {
+                await tx.NonQuery($"CREATE TEMP TABLE new_docs (LIKE rls_docs) ON COMMIT DROP");
+                await tx.Copy($"COPY new_docs (id, title) FROM STDIN (FORMAT BINARY)", rows);
+                return await tx.NonQuery($"INSERT INTO rls_docs (id, title) SELECT id, title FROM new_docs");
+            });
+
+        Assert.Equal(1000, inserted);
+        Assert.Equal(
+            1000L,
+            await _adminDataSource
+                .CreateCommand($"SELECT count(*) FROM rls_docs WHERE tenant_id = '{TenantA}' AND title LIKE 'imported %'")
+                .ExecuteScalarAsync()
+        );
+
+        // The policy's WITH CHECK still applies: another tenant's rows are rejected
+        await Assert.ThrowsAsync<PostgresException>(async () =>
+            await _db.WithSessionVariables(Tenant(TenantB))
+                .Transaction(async tx =>
+                {
+                    await tx.NonQuery($"CREATE TEMP TABLE new_docs (id integer, tenant_id uuid, title text) ON COMMIT DROP");
+                    await tx.Copy(
+                        $"COPY new_docs (id, tenant_id, title) FROM STDIN (FORMAT BINARY)",
+                        [new RlsDoc(5000, TenantA, "smuggled")]
+                    );
+                    await tx.NonQuery($"INSERT INTO rls_docs SELECT * FROM new_docs");
+                })
+        );
+    }
+
+    private record NewDoc(int Id, string Title);
+
     private record RlsDoc(int Id, Guid TenantId, string Title);
 
     private class AppDb(DbOptions options) : DbContext(options), IDbContext<AppDb>
