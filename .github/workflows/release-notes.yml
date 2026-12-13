@@ -1,0 +1,28 @@
+# Keeps the notes of every GitHub release in step with CHANGELOG.md: the version's section first, then the
+# generated list of pull requests that the release already has. Runs when the changelog changes on main, and
+# can be started by hand.
+name: release-notes
+
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/sync-release-notes.sh

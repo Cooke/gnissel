@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.0
+
+### Added
+
+- `db.WithCommandTimeout(TimeSpan)` (and `DbOptions.WithCommandTimeout`): how long the client waits for each
+  command or batch, for example 10 minutes for an import sent as one batch. It applies to queries, statements,
+  batches and `Copy`, and transactions started on the context keep it. Previously this needed an own
+  `IDbConnector` that wrapped the connector. See
+  [command timeout](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md#command-timeout).
+- `Transaction(...)` works on every context, also a derived context that does not implement
+  `IDbContext<TSelf>`; `tx` is then a plain `DbContext` with the same options. An isolation level could already
+  be passed; [transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md) now shows a
+  consistent `REPEATABLE READ` snapshot for several reads.
+
 ## 0.17.0
 
 ### Added

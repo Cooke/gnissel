@@ -44,7 +44,9 @@ dotnet pack Cooke.Gnissel.Npgsql -c Release
 To release, bump `GnisselVersion` in `src/Directory.Build.props`, move the `Unreleased` changelog entries under
 that version and merge to main: `.github/workflows/release.yml` then publishes the version unless its tag
 `v<version>` already exists (NuGet trusted publishing). The GitHub release notes are the version's section of
-`CHANGELOG.md` followed by the generated list of pull requests, so write that section for readers of the release. A `v*.*.*` tag or a manual dispatch also release. Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.CSharp` is pinned
+`CHANGELOG.md` followed by the generated list of pull requests, so write that section for readers of the release.
+`.github/workflows/release-notes.yml` copies the sections into existing releases whenever `CHANGELOG.md` changes on
+main (`.github/scripts/sync-release-notes.sh`, `DRY_RUN=1` to preview). A `v*.*.*` tag or a manual dispatch also release. Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.CSharp` is pinned
 deliberately (it decides the minimum compiler version for consumers of the generator).
 
 ## Architecture
@@ -108,7 +110,11 @@ directly from the connector, or the tenant context is silently skipped. The one 
 (`NpgsqlCopyExtensions.cs`), which cannot be batched: it applies the session variables itself in a transaction.
 
 **Transactions:** `db.Transaction(async tx => ...)` (in `DbContextExtensions`) clones the context via
-`IDbContext<TSelf>.Create(DbOptions)` with a `FixedConnectionDbConnector` bound to the transaction.
+`IDbContext<TSelf>.Create(DbOptions)` (a plain `DbContext` for derived contexts without it) with a
+`FixedConnectionDbConnector` bound to the transaction.
+
+**Command timeout:** `DbOptions.WithCommandTimeout` is applied by `DbExecutor` to every command and batch (and by
+`Copy`); `WithConnector` and the other `With*` copies keep it.
 
 ### Mapping rules (generated code)
 
