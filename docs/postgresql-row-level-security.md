@@ -86,6 +86,30 @@ PgBouncer transaction pooling, and it costs no extra round trip.
   unscoped context.
 - Do not add `WHERE tenant_id = ...` as a substitute for the policy; the policy is the security boundary.
 - PostgreSQL does not allow `COPY ... FROM` on a table with row level security
-  (`COPY FROM not supported with row-level security`), so `db.Copy(...)` cannot import into such a table.
-  Insert many rows in one statement with `Sql.Unnest(rows)` instead:
-  `INSERT INTO docs (id, title) SELECT * FROM {Sql.Unnest(docs)}`.
+  (`COPY FROM not supported with row-level security`), so `db.Copy(...)` cannot import into such a table
+  directly. See [importing many rows](#importing-many-rows).
+
+## Importing many rows
+
+Up to a few thousand rows, insert them in one statement with `Sql.Unnest(rows)` (or hand written `unnest`); the
+policies check every row:
+
+```csharp
+await tenantDb.NonQuery($"INSERT INTO docs (id, title) SELECT * FROM {Sql.Unnest(docs)}");
+```
+
+For large imports, `COPY` into a temporary table, which has no policies, and move the rows with one
+`INSERT ... SELECT`, which the policies check (`WITH CHECK`, column defaults that read the tenant). Both belong
+in one transaction: a temporary table only exists on its own connection.
+
+```csharp
+var imported = await tenantDb.Transaction(async tx =>
+{
+    await tx.NonQuery($"CREATE TEMP TABLE new_docs (LIKE docs) ON COMMIT DROP");
+    await tx.Copy($"COPY new_docs (id, title) FROM STDIN (FORMAT BINARY)", docs);
+    return await tx.NonQuery($"INSERT INTO docs (id, title) SELECT id, title FROM new_docs");
+});
+```
+
+The application role needs the `TEMPORARY` privilege on the database, which PostgreSQL grants to everyone by
+default. A temporary table is not written to the WAL.

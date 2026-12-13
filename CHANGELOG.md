@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.19.0
+
+### Added
+
+- Read only and deferrable transactions: `Transaction(...)` takes a `TransactionOptions` with an isolation level,
+  `ReadOnly` and `Deferrable`, and the reasonable combinations are ready made, for example
+  `db.Transaction(async tx => ..., TransactionOptions.ReadOnlyRepeatableRead)` for one consistent snapshot that
+  cannot write, or `ReadOnlySerializableDeferrable` for long reports. A hand written `SET TRANSACTION READ ONLY`
+  is no longer needed. See [isolation level and read only](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md#isolation-level-and-read-only).
+- [Row level security](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-row-level-security.md#importing-many-rows)
+  shows how to import large amounts with `Copy` into a table with policies: through a temporary table and one
+  `INSERT ... SELECT`.
+
+### Changed
+
+- The isolation level parameter of `Transaction(...)` is now a `TransactionOptions`. An `IsolationLevel`
+  converts to it, so calls that pass one compile unchanged; code compiled against 0.18.0 must be rebuilt, and
+  a named argument `isolationLevel:` becomes `options:`.
+- `IDbAdapter.RenderTransactionMode` (with a default implementation that throws): adapters render the
+  statement that makes a transaction read only or deferrable.
+
 ## 0.18.0
 
 ### Added

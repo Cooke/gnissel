@@ -98,7 +98,7 @@ public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
                 {
                     await tx.Batch(statements, cancellationToken).ConfigureAwait(false);
                 },
-                IsolationLevel.Unspecified,
+                default,
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -151,39 +151,39 @@ public static class DbContextExtensions
     public static Task<TResult> Transaction<TContext, TResult>(
         this TContext db,
         Func<TContext, Task<TResult>> action,
-        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        TransactionOptions options = default,
         CancellationToken cancellationToken = default
     )
         where TContext : DbContext, IDbContext<TContext> =>
-        RunTransaction(db, TContext.Create, action, isolationLevel, cancellationToken);
+        RunTransaction(db, TContext.Create, action, options, cancellationToken);
 
     /// <summary>
     /// Runs <paramref name="action"/> in a database transaction, as
-    /// <see cref="Transaction{TContext,TResult}(TContext,Func{TContext,Task{TResult}},IsolationLevel,CancellationToken)"/>,
+    /// <see cref="Transaction{TContext,TResult}(TContext,Func{TContext,Task{TResult}},TransactionOptions,CancellationToken)"/>,
     /// for a context that does not implement <see cref="IDbContext{TSelf}"/>: the context passed to the action is a
     /// plain <see cref="DbContext"/> with the same options (session variables, command timeout).
     /// </summary>
     /// <example>
     /// <code>
-    /// // One consistent snapshot for several queries
+    /// // One consistent, read only snapshot for several queries
     /// var report = await db.Transaction(async tx => new Report(
     ///     await tx.Query&lt;Order&gt;($"SELECT * FROM orders").ToArrayAsync(),
     ///     await tx.QuerySingle&lt;decimal&gt;($"SELECT sum(total) FROM orders")
-    /// ), IsolationLevel.RepeatableRead);
+    /// ), new TransactionOptions(IsolationLevel.RepeatableRead) { ReadOnly = true });
     /// </code>
     /// </example>
     public static Task<TResult> Transaction<TResult>(
         this DbContext db,
         Func<DbContext, Task<TResult>> action,
-        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        TransactionOptions options = default,
         CancellationToken cancellationToken = default
-    ) => RunTransaction(db, options => new DbContext(options), action, isolationLevel, cancellationToken);
+    ) => RunTransaction(db, o => new DbContext(o), action, options, cancellationToken);
 
-    /// <inheritdoc cref="Transaction{TResult}(DbContext,Func{DbContext,Task{TResult}},IsolationLevel,CancellationToken)"/>
+    /// <inheritdoc cref="Transaction{TResult}(DbContext,Func{DbContext,Task{TResult}},TransactionOptions,CancellationToken)"/>
     public static async Task Transaction(
         this DbContext db,
         Func<DbContext, Task> action,
-        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        TransactionOptions options = default,
         CancellationToken cancellationToken = default
     )
     {
@@ -194,7 +194,7 @@ public static class DbContextExtensions
                     await action(tx).ConfigureAwait(false);
                     return 0;
                 },
-                isolationLevel,
+                options,
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -204,7 +204,7 @@ public static class DbContextExtensions
         TContext db,
         Func<DbOptions, TContext> create,
         Func<TContext, Task<TResult>> action,
-        IsolationLevel isolationLevel,
+        TransactionOptions transactionOptions,
         CancellationToken cancellationToken
     )
         where TContext : DbContext
@@ -220,15 +220,27 @@ public static class DbContextExtensions
         await using var _ = connection.ConfigureAwait(false);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         var transaction = await connection
-            .BeginTransactionAsync(isolationLevel, cancellationToken)
+            .BeginTransactionAsync(transactionOptions.IsolationLevel, cancellationToken)
             .ConfigureAwait(false);
         await using var __ = transaction.ConfigureAwait(false);
 
-        var transactionContext = create(
-            options.WithConnector(
-                new FixedConnectionDbConnector(connection, options.DbAdapter, transaction)
-            )
+        var transactionDbOptions = options.WithConnector(
+            new FixedConnectionDbConnector(connection, options.DbAdapter, transaction)
         );
+        if (transactionOptions.HasTransactionMode)
+        {
+            // Must be the transaction's first statement (DEFERRABLE fails after a query), so without the
+            // session variables, which DbExecutor would send in front of it. Npgsql sends BEGIN with it.
+            await DbExecutor
+                .ExecuteNonQueryAsync(
+                    transactionDbOptions.WithoutSessionVariables(),
+                    options.DbAdapter.RenderTransactionMode(transactionOptions),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        var transactionContext = create(transactionDbOptions);
         var result = await action(transactionContext).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return result;
@@ -238,7 +250,7 @@ public static class DbContextExtensions
     public static async Task Transaction<TContext>(
         this TContext db,
         Func<TContext, Task> action,
-        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        TransactionOptions options = default,
         CancellationToken cancellationToken = default
     )
         where TContext : DbContext, IDbContext<TContext>
@@ -250,7 +262,7 @@ public static class DbContextExtensions
                     await action(tx).ConfigureAwait(false);
                     return 0;
                 },
-                isolationLevel,
+                options,
                 cancellationToken
             )
             .ConfigureAwait(false);

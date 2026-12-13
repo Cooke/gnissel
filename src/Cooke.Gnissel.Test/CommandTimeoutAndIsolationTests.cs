@@ -127,13 +127,12 @@ public partial class CommandTimeoutAndIsolationTests
         var (isolation, readOnly) = await db.Transaction(
             async tx =>
             {
-                await tx.NonQuery($"SET TRANSACTION READ ONLY");
                 return (
                     await tx.QuerySingle<string>($"SELECT current_setting('transaction_isolation')"),
                     await tx.QuerySingle<string>($"SELECT current_setting('transaction_read_only')")
                 );
             },
-            IsolationLevel.RepeatableRead
+            TransactionOptions.ReadOnlyRepeatableRead
         );
 
         Assert.Equal("repeatable read", isolation);
@@ -179,6 +178,87 @@ public partial class CommandTimeoutAndIsolationTests
 
         Assert.Equal((1, 1), counts);
         await _db.NonQuery($"DELETE FROM timeout_items");
+    }
+
+    public static TheoryData<string, string, string, string> Presets =>
+        new()
+        {
+            { nameof(TransactionOptions.ReadCommitted), "read committed", "off", "off" },
+            { nameof(TransactionOptions.RepeatableRead), "repeatable read", "off", "off" },
+            { nameof(TransactionOptions.Serializable), "serializable", "off", "off" },
+            { nameof(TransactionOptions.ReadOnlyReadCommitted), "read committed", "on", "off" },
+            { nameof(TransactionOptions.ReadOnlyRepeatableRead), "repeatable read", "on", "off" },
+            { nameof(TransactionOptions.ReadOnlySerializable), "serializable", "on", "off" },
+            { nameof(TransactionOptions.ReadOnlySerializableDeferrable), "serializable", "on", "on" },
+        };
+
+    private static TransactionOptions Preset(string name) =>
+        name switch
+        {
+            nameof(TransactionOptions.ReadCommitted) => TransactionOptions.ReadCommitted,
+            nameof(TransactionOptions.RepeatableRead) => TransactionOptions.RepeatableRead,
+            nameof(TransactionOptions.Serializable) => TransactionOptions.Serializable,
+            nameof(TransactionOptions.ReadOnlyReadCommitted) => TransactionOptions.ReadOnlyReadCommitted,
+            nameof(TransactionOptions.ReadOnlyRepeatableRead) => TransactionOptions.ReadOnlyRepeatableRead,
+            nameof(TransactionOptions.ReadOnlySerializable) => TransactionOptions.ReadOnlySerializable,
+            nameof(TransactionOptions.ReadOnlySerializableDeferrable) =>
+                TransactionOptions.ReadOnlySerializableDeferrable,
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+    [Theory]
+    [MemberData(nameof(Presets))]
+    public async Task PresetsStartTheTransactionWithTheirMode(
+        string preset,
+        string isolation,
+        string readOnly,
+        string deferrable
+    )
+    {
+        // Session variables are sent in front of every statement: the mode must still come first
+        var db = _db.WithSessionVariables(("app.preset", preset));
+
+        var settings = await db.Transaction(
+            async tx =>
+                await tx.QuerySingle<(string, string, string, string)>(
+                    $"SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only'), current_setting('transaction_deferrable'), current_setting('app.preset')"
+                ),
+            Preset(preset)
+        );
+
+        Assert.Equal((isolation, readOnly, deferrable, preset), settings);
+    }
+
+    [Fact]
+    public async Task ReadOnlyTransactionRejectsWrites()
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() =>
+            _db.Transaction(
+                async tx => await tx.NonQuery($"INSERT INTO timeout_items VALUES (1)"),
+                new TransactionOptions { ReadOnly = true }
+            )
+        );
+
+        Assert.Equal(PostgresErrorCodes.ReadOnlySqlTransaction, exception.SqlState);
+        Assert.Equal(0, await _db.QuerySingle<int>($"SELECT count(*)::int FROM timeout_items"));
+    }
+
+    [Fact]
+    public async Task IsolationLevelConvertsToOptions()
+    {
+        TransactionOptions options = IsolationLevel.Serializable;
+
+        Assert.Equal(TransactionOptions.Serializable, options);
+        Assert.Equal(IsolationLevel.Unspecified, default(TransactionOptions).IsolationLevel);
+        Assert.Equal(new TransactionOptions(), (TransactionOptions)IsolationLevel.Unspecified);
+        Assert.False(options.HasTransactionMode);
+        Assert.Equal(
+            "serializable",
+            await _db.Transaction(
+                async tx => await tx.QuerySingle<string>($"SELECT current_setting('transaction_isolation')"),
+                IsolationLevel.Serializable
+            )
+        );
     }
 
     /// <summary>A derived context that does not implement IDbContext&lt;TSelf&gt;.</summary>

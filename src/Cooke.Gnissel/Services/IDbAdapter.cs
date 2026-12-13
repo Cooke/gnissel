@@ -15,6 +15,16 @@ public interface IDbAdapter
     /// </summary>
     RenderedSql RenderSessionVariables(IReadOnlyList<SessionVariable> variables);
 
+    /// <summary>
+    /// Renders the statement that sets the access mode of a transaction that has just begun, sent before any
+    /// other statement in it (PostgreSQL: <c>SET TRANSACTION READ ONLY, DEFERRABLE</c>). Only called when
+    /// <see cref="TransactionOptions.HasTransactionMode"/> is true.
+    /// </summary>
+    RenderedSql RenderTransactionMode(TransactionOptions options) =>
+        throw new NotSupportedException(
+            $"{GetType().Name} does not support read only or deferrable transactions"
+        );
+
     DbCommand CreateCommand();
 
     IDbConnector CreateConnector();

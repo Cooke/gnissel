@@ -10,6 +10,7 @@
 | `CreateParameter<T>` | Create a provider parameter, with an optional database type name | `NpgsqlParameter<T>` (no boxing) |
 | `CreateCommand`, `CreateConnector` | Create commands, batches and connections | From an `NpgsqlDataSource` |
 | `RenderSessionVariables` | One statement that sets session variables for the current transaction only | `SELECT set_config($1, $2, true)` |
+| `RenderTransactionMode` | The first statement of a read only or deferrable transaction. Optional: the default throws `NotSupportedException` | `SET TRANSACTION READ ONLY, DEFERRABLE` |
 | `Migrate` | Apply migrations: history table, transactions and protection against concurrent migrators | `__migration_history`, one transaction per migration, `pg_advisory_lock` |
 
 Things to decide for another database:
