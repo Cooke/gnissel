@@ -22,7 +22,10 @@ public partial class Generator
                                     or SimpleNameSyntax
                             } invocation
                         && GetInvokedName(invocation) is { } name
-                        && (IsQueryMethodName(name) || name.Identifier.ValueText == "NonQuery")
+                        && (
+                            IsQueryMethodName(name)
+                            || name.Identifier.ValueText is "NonQuery" or "Copy"
+                        )
                     || x
                         is AttributeSyntax
                         {
@@ -43,6 +46,10 @@ public partial class Generator
                 {
                     switch (context.Node)
                     {
+                        case InvocationExpressionSyntax invocation
+                            when GetInvokedName(invocation)?.Identifier.ValueText == "Copy":
+                            return FindCopyRowType(context, invocation, ct);
+
                         case InvocationExpressionSyntax invocation:
                         {
                             if (
@@ -88,4 +95,18 @@ public partial class Generator
                     }
                 }
     }
+
+    // db.Copy(sql, rows) in Cooke.Gnissel.Npgsql: the rows are written by the writer of the element type
+    private static ITypeSymbol[] FindCopyRowType(
+        GeneratorSyntaxContext context,
+        InvocationExpressionSyntax invocation,
+        CancellationToken ct
+    ) =>
+        context.SemanticModel.GetSymbolInfo(invocation, ct).Symbol
+            is IMethodSymbol { IsGenericMethod: true, TypeArguments.Length: 1 } method
+        && method
+            .ContainingNamespace.ToDisplayString()
+            .StartsWith("Cooke.Gnissel", StringComparison.Ordinal)
+            ? [method.TypeArguments[0]]
+            : [];
 }

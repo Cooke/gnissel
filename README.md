@@ -8,6 +8,7 @@ Entity Framework.
 - Thread safe database context (can be used as a singleton)
 - Async enumerable interface
 - Batching, transactions and migrations
+- Bulk import with PostgreSQL binary COPY
 - No query builder, no change tracking, no navigation properties
 
 Requires .NET 11. The core package is database agnostic; currently a PostgreSQL adapter exists
@@ -71,6 +72,15 @@ given with a format specifier: `{json:jsonb}`.
 ```csharp
 int affectedRows = await dbContext.NonQuery($"INSERT INTO users(name) VALUES({name})");
 ```
+
+#### Bulk import (PostgreSQL)
+
+```csharp
+ulong imported = await dbContext.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
+```
+
+Many times faster than `INSERT` for thousands of rows; see
+[inserting many rows](https://github.com/Cooke/gnissel/blob/main/docs/postgresql-performance.md#inserting-many-rows).
 
 #### Several types per row
 

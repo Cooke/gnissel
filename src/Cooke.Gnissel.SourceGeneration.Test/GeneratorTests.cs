@@ -42,6 +42,43 @@ public partial class GeneratorTests
     }
 
     [Fact]
+    public void GeneratesWritersForCopyRowTypes()
+    {
+        var result = Run(
+            Prelude
+                + """
+                using System.Collections.Generic;
+                using Cooke.Gnissel.Npgsql;
+
+                public record User(int Id, string Name);
+                public record Event(long Id, string Kind);
+
+                public static class Usage
+                {
+                    public static async void Run(DbContext db, List<User> users, IAsyncEnumerable<Event> events)
+                    {
+                        await db.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
+                        await db.Copy($"COPY events (id, kind) FROM STDIN (FORMAT BINARY)", events);
+                    }
+
+                    // Not a Gnissel method: no writer
+                    public static void Copy<T>(string sql, T value) { }
+
+                    public static void Other() => Copy("x", new Uri("https://example.com"));
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """
+        );
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.User."));
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Event."));
+        Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.Uri"));
+    }
+
+    [Fact]
     public void GeneratesReadersForQueryCallTypes()
     {
         var result = Run(

@@ -60,6 +60,8 @@ public static class Database
             from generate_series(1, {UserCount}) as i;
 
             create table counters (id integer primary key, value integer not null, note text not null);
+
+            create table inserted_users (id integer primary key, name text not null, age integer not null, email text);
             insert into counters values (1, 0, '');
 
             analyze;
@@ -90,6 +92,8 @@ public record User(
     int? Int7,
     int? Int8
 );
+
+public record NewUser(int Id, string Name, int Age, string? Email);
 
 [DbMappers]
 public partial class Mappers;
