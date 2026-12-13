@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      version: $VERSION
+      version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
@@ -100,7 +100,8 @@ jobs:
       run:
         working-directory: src
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      # Not named VERSION: MSBuild reads environment variables as properties
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -113,8 +114,8 @@ jobs:
       - name: Pack
         run: |
           dotnet build Cooke.Gnissel.SourceGeneration/Cooke.Gnissel.SourceGeneration.csproj -c Release
-          dotnet pack Cooke.Gnissel/Cooke.Gnissel.csproj -c Release -o ../artifacts -p:GnisselVersion=$VERSION
-          dotnet pack Cooke.Gnissel.Npgsql/Cooke.Gnissel.Npgsql.csproj -c Release -o ../artifacts -p:GnisselVersion=$VERSION
+          dotnet pack Cooke.Gnissel/Cooke.Gnissel.csproj -c Release -o ../artifacts -p:GnisselVersion=$RELEASE_VERSION
+          dotnet pack Cooke.Gnissel.Npgsql/Cooke.Gnissel.Npgsql.csproj -c Release -o ../artifacts -p:GnisselVersion=$RELEASE_VERSION
 
       - name: NuGet login (trusted publishing)
         id: nuget-login
@@ -130,7 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            git tag "v$VERSION"
-            git push origin "v$VERSION"
+            git tag "v$RELEASE_VERSION"
+            git push origin "v$RELEASE_VERSION"
           fi
-          gh release create "v$VERSION" ../artifacts/*.nupkg --generate-notes --verify-tag
+          gh release create "v$RELEASE_VERSION" ../artifacts/*.nupkg --generate-notes --verify-tag
