@@ -18,20 +18,23 @@ namespace Cooke.Gnissel;
 public class DbOptions
 {
     private readonly Func<IReadOnlyList<SessionVariable>>? _sessionVariablesProvider;
+    private readonly int? _commandTimeoutSeconds;
 
     public DbOptions(IDbAdapter adapter, IMapperProvider mapperProvider)
         : this(adapter, mapperProvider, adapter.CreateConnector()) { }
 
     public DbOptions(IDbAdapter adapter, IMapperProvider mapperProvider, IDbConnector connector)
-        : this(adapter, mapperProvider, connector, null) { }
+        : this(adapter, mapperProvider, connector, null, null) { }
 
     private DbOptions(
         IDbAdapter adapter,
         IMapperProvider mapperProvider,
         IDbConnector connector,
-        Func<IReadOnlyList<SessionVariable>>? sessionVariablesProvider
+        Func<IReadOnlyList<SessionVariable>>? sessionVariablesProvider,
+        int? commandTimeoutSeconds
     )
     {
+        _commandTimeoutSeconds = commandTimeoutSeconds;
         DbAdapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
         MapperProvider = mapperProvider ?? throw new ArgumentNullException(nameof(mapperProvider));
         DbConnector = connector ?? throw new ArgumentNullException(nameof(connector));
@@ -49,7 +52,46 @@ public class DbOptions
 
     /// <summary>Returns a copy of the options that executes statements through <paramref name="newConnector"/>.</summary>
     public DbOptions WithConnector(IDbConnector newConnector) =>
-        new(DbAdapter, MapperProvider, newConnector, _sessionVariablesProvider);
+        new(DbAdapter, MapperProvider, newConnector, _sessionVariablesProvider, _commandTimeoutSeconds);
+
+    /// <summary>
+    /// How long the client waits for each command or batch, in whole seconds (0: no limit), or null for the
+    /// default of the connection (Npgsql: 30 s, for a whole batch).
+    /// </summary>
+    public int? CommandTimeoutSeconds => _commandTimeoutSeconds;
+
+    /// <summary>
+    /// Returns a copy of the options where the client waits <paramref name="timeout"/> for each command or batch
+    /// (rounded up to whole seconds), for example for a large import sent as one batch. Contexts created by
+    /// <c>Transaction(...)</c> keep it. <see cref="Timeout.InfiniteTimeSpan"/> waits without limit. A timeout on the
+    /// server, such as PostgreSQL's <c>statement_timeout</c>, still applies to each statement.
+    /// </summary>
+    public DbOptions WithCommandTimeout(TimeSpan timeout)
+    {
+        int seconds;
+        if (timeout == Timeout.InfiniteTimeSpan)
+        {
+            seconds = 0;
+        }
+        else if (timeout <= TimeSpan.Zero || timeout.TotalSeconds > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout),
+                timeout,
+                "The timeout must be positive (or Timeout.InfiniteTimeSpan for no limit)."
+            );
+        }
+        else
+        {
+            seconds = (int)Math.Ceiling(timeout.TotalSeconds);
+        }
+
+        return new(DbAdapter, MapperProvider, DbConnector, _sessionVariablesProvider, seconds);
+    }
+
+    /// <summary>Returns a copy of the options that uses the connection's default command timeout.</summary>
+    public DbOptions WithoutCommandTimeout() =>
+        new(DbAdapter, MapperProvider, DbConnector, _sessionVariablesProvider, null);
 
     /// <summary>
     /// Returns a copy of the options where the given session variables are set transaction-locally in front of
@@ -87,7 +129,8 @@ public class DbOptions
             DbAdapter,
             MapperProvider,
             DbConnector,
-            existing is null ? provider : () => Merge(existing(), provider())
+            existing is null ? provider : () => Merge(existing(), provider()),
+            _commandTimeoutSeconds
         );
     }
 
@@ -121,7 +164,8 @@ public class DbOptions
     }
 
     /// <summary>Returns a copy of the options without session variables.</summary>
-    public DbOptions WithoutSessionVariables() => new(DbAdapter, MapperProvider, DbConnector, null);
+    public DbOptions WithoutSessionVariables() =>
+        new(DbAdapter, MapperProvider, DbConnector, null, _commandTimeoutSeconds);
 
     /// <summary>
     /// Renders the statement that applies the configured session variables, or null when there are none.

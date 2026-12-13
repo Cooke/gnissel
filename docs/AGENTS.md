@@ -75,6 +75,14 @@ var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").To
 // Several statements in one round trip (atomic)
 await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
 
+// A long batch: wait longer than the default 30 s on the client
+await db.WithCommandTimeout(TimeSpan.FromMinutes(10)).Batch(statements);
+
+// Reads that must see one consistent state
+var (orders, total) = await db.Transaction(async tx => (
+    await tx.Query<Order>($"SELECT * FROM orders").ToArrayAsync(),
+    await tx.QuerySingle<decimal>($"SELECT sum(total) FROM orders")), IsolationLevel.RepeatableRead);
+
 // Many rows in one statement (PostgreSQL, using Cooke.Gnissel.Npgsql): one array parameter per column, columns in
 // the order of the record's members. Works with row level security, ON CONFLICT and RETURNING.
 await db.NonQuery($"INSERT INTO users (id, name) SELECT * FROM {Sql.Unnest(users)}");
@@ -200,7 +208,8 @@ There is no insert/update helper for objects: write the statement and pass the m
 | Warning `GNISSEL006` | A queried type is `private`. Make it `internal`/`public`, or declare a `[DbMappers]` class inside the same class. |
 | `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
 | `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |
-| `TContext must implement IDbContext<TContext>` | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
+| `TContext must implement IDbContext<TContext>` (`WithSessionVariables`, `WithCommandTimeout`), or `tx` is a `DbContext` instead of the derived type | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
+| `Exception while reading from stream` / `TimeoutException` on a long batch | The client's 30 s default; use `db.WithCommandTimeout(...)`. |
 | `ArgumentException` from `Copy` about column order | List the COPY columns in the order of the row type's members (constructor/properties). |
 | `COPY FROM not supported with row-level security` | PostgreSQL limitation: insert with `INSERT ... SELECT * FROM {Sql.Unnest(rows)}` instead. |
 | Tenant sees no rows | The context was not created with `WithSessionVariables`, or the value does not match the column type. |

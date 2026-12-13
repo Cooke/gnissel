@@ -67,9 +67,24 @@ await db.Transaction(async tx =>
 - The lambda can return a value: `var x = await db.Transaction(async tx => ...)`.
 - An isolation level and a cancellation token can be passed:
   `db.Transaction(async tx => ..., IsolationLevel.Serializable, cancellationToken)`.
+- `Transaction` works on any context. On a derived context that does not implement `IDbContext<TSelf>`
+  (below), `tx` is a plain `DbContext` with the same options.
 - Calling `Transaction` on a `tx` joins the same transaction; there are no savepoints.
 - Do not run statements in parallel (`Task.WhenAll`) on one transaction.
 - Do no slow work (HTTP calls, user interaction) inside the lambda.
+
+Several reads that must see one consistent state, while others write, belong in one `REPEATABLE READ`
+transaction. `SET TRANSACTION READ ONLY` makes sure it writes nothing (PostgreSQL):
+
+```csharp
+var report = await db.Transaction(async tx =>
+{
+    await tx.NonQuery($"SET TRANSACTION READ ONLY");
+    var orders = await tx.Query<Order>($"SELECT * FROM orders").ToArrayAsync();
+    var total = await tx.QuerySingle<decimal>($"SELECT sum(total) FROM orders");
+    return new Report(orders, total);
+}, IsolationLevel.RepeatableRead);
+```
 
 To get your own context type as `tx`, implement `IDbContext<TSelf>`:
 
@@ -79,3 +94,17 @@ public class AppDbContext(DbOptions options) : DbContext(options), IDbContext<Ap
     public static AppDbContext Create(DbOptions options) => new(options);
 }
 ```
+
+## Command timeout
+
+The client waits 30 seconds for a command or a whole batch by default (Npgsql's `Command Timeout`). A context
+can wait longer, for example for an import sent as one large batch:
+
+```csharp
+await db.WithCommandTimeout(TimeSpan.FromMinutes(10)).Batch(statements);
+```
+
+The timeout applies to every statement, batch and `Copy` of that context, and contexts created by
+`Transaction(...)` on it keep it. `Timeout.InfiniteTimeSpan` waits without limit. A server side limit such as
+PostgreSQL's `statement_timeout` still applies to each statement. `DbOptions.WithCommandTimeout` does the same
+for options.

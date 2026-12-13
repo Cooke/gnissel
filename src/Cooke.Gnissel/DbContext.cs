@@ -76,7 +76,7 @@ public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
     ) =>
         DbExecutor.ExecuteBatchAsync(
             Options,
-            Options.DbConnector.CreateBatch(),
+            DbExecutor.CreateBatch(Options),
             statements.Select(x => x.RenderedSql),
             cancellationToken
         );
@@ -148,13 +148,66 @@ public static class DbContextExtensions
     /// });
     /// </code>
     /// </example>
-    public static async Task<TResult> Transaction<TContext, TResult>(
+    public static Task<TResult> Transaction<TContext, TResult>(
         this TContext db,
         Func<TContext, Task<TResult>> action,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified,
         CancellationToken cancellationToken = default
     )
-        where TContext : DbContext, IDbContext<TContext>
+        where TContext : DbContext, IDbContext<TContext> =>
+        RunTransaction(db, TContext.Create, action, isolationLevel, cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="action"/> in a database transaction, as
+    /// <see cref="Transaction{TContext,TResult}(TContext,Func{TContext,Task{TResult}},IsolationLevel,CancellationToken)"/>,
+    /// for a context that does not implement <see cref="IDbContext{TSelf}"/>: the context passed to the action is a
+    /// plain <see cref="DbContext"/> with the same options (session variables, command timeout).
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // One consistent snapshot for several queries
+    /// var report = await db.Transaction(async tx => new Report(
+    ///     await tx.Query&lt;Order&gt;($"SELECT * FROM orders").ToArrayAsync(),
+    ///     await tx.QuerySingle&lt;decimal&gt;($"SELECT sum(total) FROM orders")
+    /// ), IsolationLevel.RepeatableRead);
+    /// </code>
+    /// </example>
+    public static Task<TResult> Transaction<TResult>(
+        this DbContext db,
+        Func<DbContext, Task<TResult>> action,
+        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        CancellationToken cancellationToken = default
+    ) => RunTransaction(db, options => new DbContext(options), action, isolationLevel, cancellationToken);
+
+    /// <inheritdoc cref="Transaction{TResult}(DbContext,Func{DbContext,Task{TResult}},IsolationLevel,CancellationToken)"/>
+    public static async Task Transaction(
+        this DbContext db,
+        Func<DbContext, Task> action,
+        IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        await db.Transaction(
+                async tx =>
+                {
+                    await action(tx).ConfigureAwait(false);
+                    return 0;
+                },
+                isolationLevel,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<TResult> RunTransaction<TContext, TResult>(
+        TContext db,
+        Func<DbOptions, TContext> create,
+        Func<TContext, Task<TResult>> action,
+        IsolationLevel isolationLevel,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(action);
         var options = db.Options;
@@ -171,7 +224,7 @@ public static class DbContextExtensions
             .ConfigureAwait(false);
         await using var __ = transaction.ConfigureAwait(false);
 
-        var transactionContext = TContext.Create(
+        var transactionContext = create(
             options.WithConnector(
                 new FixedConnectionDbConnector(connection, options.DbAdapter, transaction)
             )
@@ -247,4 +300,13 @@ public static class DbContextExtensions
     public static TContext WithoutSessionVariables<TContext>(this TContext db)
         where TContext : DbContext, IDbContext<TContext> =>
         TContext.Create(db.Options.WithoutSessionVariables());
+
+    /// <summary>
+    /// Returns a copy of the context where the client waits <paramref name="timeout"/> for each command or batch,
+    /// for example for an import sent as one large batch. Transactions started on the copy keep it.
+    /// </summary>
+    /// <example><code>await db.WithCommandTimeout(TimeSpan.FromMinutes(10)).Batch(statements);</code></example>
+    public static TContext WithCommandTimeout<TContext>(this TContext db, TimeSpan timeout)
+        where TContext : DbContext, IDbContext<TContext> =>
+        TContext.Create(db.Options.WithCommandTimeout(timeout));
 }

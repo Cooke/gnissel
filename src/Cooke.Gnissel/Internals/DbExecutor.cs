@@ -19,7 +19,7 @@ internal static class DbExecutor
         var sessionSql = options.RenderSessionVariables();
         if (sessionSql is null)
         {
-            var cmd = options.DbConnector.CreateCommand();
+            var cmd = CreateCommand(options);
             try
             {
                 cmd.CommandText = sql.CommandText;
@@ -34,7 +34,7 @@ internal static class DbExecutor
             }
         }
 
-        var batch = options.DbConnector.CreateBatch();
+        var batch = CreateBatch(options);
         try
         {
             AddBatchCommand(batch, sessionSql);
@@ -74,7 +74,7 @@ internal static class DbExecutor
         var sessionSql = options.RenderSessionVariables();
         if (sessionSql is null)
         {
-            var cmd = options.DbConnector.CreateCommand();
+            var cmd = CreateCommand(options);
             try
             {
                 cmd.CommandText = sql.CommandText;
@@ -87,7 +87,7 @@ internal static class DbExecutor
             }
         }
 
-        var batch = options.DbConnector.CreateBatch();
+        var batch = CreateBatch(options);
         try
         {
             AddBatchCommand(batch, sessionSql);
@@ -134,6 +134,28 @@ internal static class DbExecutor
         {
             await DisposeAsync(batch).ConfigureAwait(false);
         }
+    }
+
+    private static DbCommand CreateCommand(DbOptions options)
+    {
+        var command = options.DbConnector.CreateCommand();
+        if (options.CommandTimeoutSeconds is { } seconds)
+        {
+            command.CommandTimeout = seconds;
+        }
+
+        return command;
+    }
+
+    internal static DbBatch CreateBatch(DbOptions options)
+    {
+        var batch = options.DbConnector.CreateBatch();
+        if (options.CommandTimeoutSeconds is { } seconds)
+        {
+            batch.Timeout = seconds;
+        }
+
+        return batch;
     }
 
     private static DbBatchCommand AddBatchCommand(DbBatch batch, RenderedSql sql)

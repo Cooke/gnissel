@@ -108,7 +108,7 @@ public static partial class NpgsqlCopyExtensions
         var probe = options.DbConnector.CreateCommand();
         await using (probe.ConfigureAwait(false))
         {
-            timeout = probe.CommandTimeout;
+            timeout = options.CommandTimeoutSeconds ?? probe.CommandTimeout;
             if (BoundConnection(probe) is { } bound)
             {
                 connection = AsNpgsql(bound);
