@@ -106,9 +106,6 @@ var names = await dbContext.Query<string>($"SELECT name FROM {Sql.Id("users")}")
 Sql filter = $"age > {minAge}";
 var adults = await dbContext.Query<User>($"SELECT * FROM users WHERE {filter}").ToArrayAsync();
 
-// Conditional pieces (a conditional expression of interpolated strings would be a string)
-var users = await dbContext.Query<User>($"SELECT * FROM users WHERE {Sql.When(onlyActive, $"active", $"true")}").ToArrayAsync();
-
 // Raw injection, never use with user input
 var raw = await dbContext.Query<string>($"SELECT name FROM {Sql.Inject("users")}").ToArrayAsync();
 ```

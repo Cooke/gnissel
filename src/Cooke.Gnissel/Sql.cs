@@ -86,16 +86,6 @@ public class Sql
     public void AppendFragment(Fragment fragment) =>
         _fragments.Add(fragment ?? throw new ArgumentNullException(nameof(fragment)));
 
-    /// <summary>
-    /// Chooses between two pieces of SQL. Use it where a conditional expression would need a cast, because
-    /// <c>condition ? $"a" : $"b"</c> is a <c>string</c> in C#:
-    /// <c>$"SELECT * FROM users WHERE {Sql.When(onlyActive, $"active", $"true")}"</c>.
-    /// </summary>
-    /// <param name="condition">Which piece to use.</param>
-    /// <param name="whenTrue">The SQL used when <paramref name="condition"/> is true.</param>
-    /// <param name="whenFalse">The SQL used otherwise; nothing when omitted.</param>
-    public static Sql When(bool condition, Sql whenTrue, Sql? whenFalse = null) =>
-        condition ? whenTrue : whenFalse ?? new Sql(0);
 
     public abstract record Fragment;
 

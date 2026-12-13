@@ -8,8 +8,6 @@
   `unnest($1, $2, ...) AS rows (id, name, ...)`, with one array parameter per column written by the generated
   writer of the row type. Replaces hand written `unnest({a.Select(x => x.Id).ToArray()}, ...)`, and unlike COPY it
   works with row level security, `ON CONFLICT`, `RETURNING` and `Batch`.
-- `Sql.When(condition, whenTrue, whenFalse)`: a conditional piece of SQL without the cast that
-  `condition ? (Sql)$"a" : $"b"` needs.
 - `Sql.AppendFragment(fragment)`: adapters can define their own fragments.
 
 ### Fixed

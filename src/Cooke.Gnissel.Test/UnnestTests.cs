@@ -199,22 +199,6 @@ public partial class UnnestTests : IClassFixture<ClassLifetime<UnnestTests>>, IO
         Assert.Equal(3, await _db.QuerySingle<int>($"SELECT count(*)::int FROM unnest_ids"));
     }
 
-    [Fact]
-    public async Task WhenChoosesSql()
-    {
-        await _db.NonQuery($"INSERT INTO unnest_ids SELECT * FROM {Sql.Unnest(new[] { 1, 2, 3 })}");
-
-        Task<int[]> Ids(bool onlyLarge) =>
-            _db.Query<int>(
-                    $"SELECT id FROM unnest_ids WHERE {Sql.When(onlyLarge, $"id > {1}", $"true")} {Sql.When(onlyLarge, $"AND id < {3}")} ORDER BY id"
-                )
-                .ToArrayAsync()
-                .AsTask();
-
-        Assert.Equal(new[] { 2 }, await Ids(true));
-        Assert.Equal(new[] { 1, 2, 3 }, await Ids(false));
-    }
-
     private enum Status
     {
         Active,

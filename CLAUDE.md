@@ -54,7 +54,7 @@ deliberately (it decides the minimum compiler version for consumers of the gener
    - `DbContext`: `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>`, `NonQuery`, `Batch`, `Transaction`, `Migrate`
    - `Sql`: interpolated string handler; fragments `Literal`, `Identifier`, `Parameter<T>`,
      `RuntimeTypedParameter`, `DbParameterContainer`, and adapter defined fragments (`AppendFragment`). A `Sql`
-     interpolated into another is composed; `Sql.When` chooses between two pieces
+     interpolated into another is composed
    - `Internals/DbExecutor`: the single place where commands are executed
    - Abstractions: `IDbAdapter`, `IDbConnector`, `IMapperProvider`, `IObjectReaderProvider`,
      `IObjectWriterProvider`, `IDbNameProvider`

@@ -65,14 +65,6 @@ public partial class SqlRenderingTests : IClassFixture<ClassLifetime<SqlRenderin
     }
 
     [Fact]
-    public void WhenChoosesOneOfTwoPieces()
-    {
-        Assert.Equal("SELECT a = $1", Render($"SELECT {Sql.When(true, $"a = {1}", $"b = {2}")}").CommandText);
-        Assert.Equal("SELECT b = $1", Render($"SELECT {Sql.When(false, $"a = {1}", $"b = {2}")}").CommandText);
-        Assert.Equal("SELECT 1 ", Render($"SELECT 1 {Sql.When(false, $"WHERE a = {1}")}").CommandText);
-    }
-
-    [Fact]
     public void ManyParametersAreNumberedPastNine()
     {
         var rendered = Render($"VALUES ({1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12})");

@@ -81,9 +81,6 @@ await db.NonQuery($"INSERT INTO users (id, name) SELECT * FROM {Sql.Unnest(users
 
 // Large imports: binary COPY. Not allowed on tables with row level security.
 ulong imported = await db.Copy($"COPY users (id, name) FROM STDIN (FORMAT BINARY)", users);
-
-// A conditional piece of SQL (cond ? $"a" : $"b" is a string in C#, not Sql)
-var users = await db.Query<User>($"SELECT * FROM users WHERE {Sql.When(onlyActive, $"active", $"true")}").ToArrayAsync();
 ```
 
 ## Atomic changes: prefer one statement or a batch
