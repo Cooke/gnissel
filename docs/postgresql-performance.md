@@ -14,7 +14,28 @@ with each statement:
 
 ## Inserting many rows
 
-`db.Copy(...)` (in `Cooke.Gnissel.Npgsql`) imports rows with PostgreSQL's binary `COPY ... FROM STDIN`. The rows
+`Sql.Unnest(rows)` (in `Cooke.Gnissel.Npgsql`: add `using Cooke.Gnissel.Npgsql;`) turns rows into a table in one statement:
+`unnest($1, $2, ...) AS rows (id, name, ...)`, one array parameter per column. The arrays are written by the
+generated writer of the row type, one column per member in the order of the members, named by the name
+provider. It works with row level security, `ON CONFLICT`, `RETURNING` and `Batch`:
+
+```csharp
+await db.NonQuery($"INSERT INTO users (id, name, age, email) SELECT * FROM {Sql.Unnest(users)}");
+
+await db.NonQuery(
+    $"""
+    INSERT INTO users (id, name, age, email)
+    SELECT u.id, u.name, u.age, u.email FROM {Sql.Unnest(users, "u")}
+    ON CONFLICT (id) DO UPDATE SET name = excluded.name
+    """
+);
+```
+
+The second argument names the table (`rows` when omitted). Rows of a single value (`int`, a wrapper type) give
+one column named `value`. The statement holds every row, so split very large inputs (for example
+`users.Chunk(20_000)`) and send the statements in a `Batch`.
+
+For large imports, `db.Copy(...)` imports rows with PostgreSQL's binary `COPY ... FROM STDIN`. The rows
 are written by the generated writer of the row type, one value per column in the order of the type's members:
 
 ```csharp
@@ -32,8 +53,7 @@ ulong imported = await db.Copy(
 - A column list in another order than the type's members is rejected before anything is sent.
 - The statement cannot have parameters; interpolate `Sql.Id(...)` for dynamic names.
 - PostgreSQL does not allow COPY into a table with row level security, and COPY has no `ON CONFLICT`. Use
-  `INSERT ... SELECT * FROM unnest({ids}, {names}, ...)` there: one statement with one array parameter per
-  column.
+  `Sql.Unnest(rows)` there.
 
 Inserting 4 columns (`InsertRows` benchmark, PostgreSQL in a local container, so the round trip is far
 shorter than over a network; mean of 20 iterations):
@@ -43,12 +63,14 @@ shorter than over a network; mean of 20 iterations):
 | Npgsql binary COPY, hand written | 1.5 ms | 6.7 ms | 11.3 ms |
 | `db.Copy(...)` | 1.5 ms | 7.9 ms | 12.0 ms |
 | `INSERT ... SELECT * FROM unnest(...)`, one statement | 1.1 ms | 4.8 ms | 17.7 ms |
+| The same with `Sql.Unnest(rows)` | 1.4 ms | 3.2 ms | 18.3 ms |
 | `db.Batch(...)` with one `INSERT` per row, one round trip | 2.7 ms | 19.4 ms | 126.6 ms |
 | One `INSERT` per row in a transaction (Gnissel) | 20.7 ms | 159.2 ms | 1 558 ms |
 | One `INSERT` per row in a transaction (Dapper) | 24.1 ms | 162.8 ms | 1 538 ms |
 
-`db.Copy` allocates about 10 KB per import regardless of the number of rows. Up to a few thousand rows
-`unnest` is as fast or faster and also works with `ON CONFLICT`, `RETURNING` and row level security; COPY is
+`Sql.Unnest` was measured in a separate run; it is within the noise of the hand written `unnest`, whose array
+per column it builds for you. `db.Copy` allocates about 10 KB per import regardless of the number of rows. Up
+to a few thousand rows `unnest` is as fast or faster and also works with `ON CONFLICT`, `RETURNING` and row level security; COPY is
 the choice for large imports. One statement per row costs a round trip each: 14 to 130 times slower than COPY
 even against a local database.
 

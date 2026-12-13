@@ -45,6 +45,26 @@ public partial class SqlRenderingTests : IClassFixture<ClassLifetime<SqlRenderin
     }
 
     [Fact]
+    public void UnnestRendersOneArrayParameterPerColumn()
+    {
+        var rows = new[] { new UnnestRow(1, "a"), new UnnestRow(2, null) };
+        var rendered = Render($"INSERT INTO t (id, name) SELECT * FROM {Sql.Unnest(rows)} WHERE rows.id > {0}");
+
+        Assert.Equal(
+            "INSERT INTO t (id, name) SELECT * FROM unnest($1, $2) AS \"rows\" (\"id\", \"display_name\") WHERE rows.id > $3",
+            rendered.CommandText
+        );
+        Assert.Equal(new object?[] { new[] { 1, 2 }, new[] { "a", null }, 0 }, Values(rendered));
+    }
+
+    [Fact]
+    public void UnnestTakesAnAlias()
+    {
+        var rendered = Render($"SELECT * FROM {Sql.Unnest(new[] { 1 }, "ids")}");
+        Assert.Equal("SELECT * FROM unnest($1) AS \"ids\" (\"value\")", rendered.CommandText);
+    }
+
+    [Fact]
     public void ManyParametersAreNumberedPastNine()
     {
         var rendered = Render($"VALUES ({1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12})");
@@ -268,4 +288,6 @@ public partial class SqlRenderingTests : IClassFixture<ClassLifetime<SqlRenderin
 
     [DbMappers]
     private partial class DbMappers;
+
+    private record UnnestRow(int Id, string? DisplayName);
 }

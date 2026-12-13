@@ -198,6 +198,56 @@ public partial class CopyTests : IClassFixture<ClassLifetime<CopyTests>>, IOneTi
     }
 
     [Fact]
+    public async Task ImportsInTransactionThroughWrappingConnector()
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await _db.Transaction(async tx =>
+            {
+                // A connector that wraps the transaction's connector, as one that sets a command timeout does
+                var wrapped = new DbContext(
+                    tx.Options.WithConnector(new TimeoutConnector(tx.Options.DbConnector, 120))
+                );
+                await wrapped.Copy(CopyUsersSql, CreateUsers(2));
+                Assert.Equal(2, await tx.QuerySingle<int>($"SELECT count(*)::int FROM copy_users"));
+                throw new InvalidOperationException("rollback");
+            })
+        );
+        Assert.Equal("rollback", exception.Message);
+
+        // The import was part of the rolled back transaction
+        Assert.Empty(await ReadUsers());
+    }
+
+    [Fact]
+    public async Task ImportsThroughWrappingConnector()
+    {
+        var wrapped = new DbContext(_db.Options.WithConnector(new TimeoutConnector(_db.Options.DbConnector, 120)));
+
+        Assert.Equal(3ul, await wrapped.Copy(CopyUsersSql, CreateUsers(3)));
+    }
+
+    private sealed class TimeoutConnector(Services.IDbConnector inner, int seconds) : Services.IDbConnector
+    {
+        public bool IsInTransaction => inner.IsInTransaction;
+
+        public System.Data.Common.DbConnection CreateConnection() => inner.CreateConnection();
+
+        public System.Data.Common.DbCommand CreateCommand()
+        {
+            var command = inner.CreateCommand();
+            command.CommandTimeout = seconds;
+            return command;
+        }
+
+        public System.Data.Common.DbBatch CreateBatch()
+        {
+            var batch = inner.CreateBatch();
+            batch.Timeout = seconds;
+            return batch;
+        }
+    }
+
+    [Fact]
     public async Task SessionVariablesApplyToImport()
     {
         var tenantDb = _db.WithSessionVariables(("app.tenant_id", "tenant-a"));

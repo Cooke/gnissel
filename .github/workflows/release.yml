@@ -134,4 +134,8 @@ jobs:
             git tag "v$RELEASE_VERSION"
             git push origin "v$RELEASE_VERSION"
           fi
-          gh release create "v$RELEASE_VERSION" ../artifacts/*.nupkg --generate-notes --verify-tag
+          # The notes are the version's section of CHANGELOG.md, followed by the generated list of pull requests
+          awk -v heading="## $RELEASE_VERSION" '$0 == heading { found = 1; next } found && /^## / { exit } found' \
+            "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v$RELEASE_VERSION" ../artifacts/*.nupkg --verify-tag --generate-notes \
+            --notes-file "$RUNNER_TEMP/release-notes.md"

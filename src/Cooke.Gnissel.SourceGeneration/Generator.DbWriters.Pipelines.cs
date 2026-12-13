@@ -24,7 +24,7 @@ public partial class Generator
                         && GetInvokedName(invocation) is { } name
                         && (
                             IsQueryMethodName(name)
-                            || name.Identifier.ValueText is "NonQuery" or "Copy"
+                            || name.Identifier.ValueText is "NonQuery" or "Copy" or "Unnest"
                         )
                     || x
                         is AttributeSyntax
@@ -47,8 +47,8 @@ public partial class Generator
                     switch (context.Node)
                     {
                         case InvocationExpressionSyntax invocation
-                            when GetInvokedName(invocation)?.Identifier.ValueText == "Copy":
-                            return FindCopyRowType(context, invocation, ct);
+                            when GetInvokedName(invocation)?.Identifier.ValueText is "Copy" or "Unnest":
+                            return FindRowType(context, invocation, ct);
 
                         case InvocationExpressionSyntax invocation:
                         {
@@ -96,8 +96,9 @@ public partial class Generator
                 }
     }
 
-    // db.Copy(sql, rows) in Cooke.Gnissel.Npgsql: the rows are written by the writer of the element type
-    private static ITypeSymbol[] FindCopyRowType(
+    // db.Copy(sql, rows) and Sql.Unnest(rows) in Cooke.Gnissel.Npgsql: the rows are written by the writer of the
+    // element type
+    private static ITypeSymbol[] FindRowType(
         GeneratorSyntaxContext context,
         InvocationExpressionSyntax invocation,
         CancellationToken ct

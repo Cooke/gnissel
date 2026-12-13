@@ -87,5 +87,5 @@ PgBouncer transaction pooling, and it costs no extra round trip.
 - Do not add `WHERE tenant_id = ...` as a substitute for the policy; the policy is the security boundary.
 - PostgreSQL does not allow `COPY ... FROM` on a table with row level security
   (`COPY FROM not supported with row-level security`), so `db.Copy(...)` cannot import into such a table.
-  Insert many rows with one statement and array parameters instead:
-  `INSERT INTO docs (id, title) SELECT * FROM unnest({ids}, {titles})`.
+  Insert many rows in one statement with `Sql.Unnest(rows)` instead:
+  `INSERT INTO docs (id, title) SELECT * FROM {Sql.Unnest(docs)}`.

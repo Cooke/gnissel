@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <GnisselVersion>0.16.0</GnisselVersion>
+    <GnisselVersion>0.17.0</GnisselVersion>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
     <!-- Known vulnerable dependencies break CI builds (warnings locally) -->

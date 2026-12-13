@@ -244,7 +244,7 @@ public class InsertRows : BenchmarkBase
     public async Task<ulong> GnisselCopy() =>
         await Db.Copy($"COPY inserted_users (id, name, age, email) FROM STDIN (FORMAT BINARY)", _users);
 
-    /// <summary>One INSERT with one array parameter per column.</summary>
+    /// <summary>One INSERT with one array parameter per column, written by hand.</summary>
     [Benchmark]
     public async Task<int> GnisselUnnest()
     {
@@ -261,6 +261,11 @@ public class InsertRows : BenchmarkBase
             $"INSERT INTO inserted_users (id, name, age, email) SELECT * FROM unnest({ids}, {names}, {ages}, {emails})"
         );
     }
+
+    /// <summary>The same statement with <c>Sql.Unnest</c>: the arrays come from the generated writer.</summary>
+    [Benchmark]
+    public async Task<int> GnisselSqlUnnest() =>
+        await Db.NonQuery($"INSERT INTO inserted_users (id, name, age, email) SELECT * FROM {Sql.Unnest(_users)}");
 
     /// <summary>One INSERT per row, all sent in one round trip.</summary>
     [Benchmark]

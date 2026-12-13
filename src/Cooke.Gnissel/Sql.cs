@@ -79,6 +79,14 @@ public class Sql
     public void AppendDbParameter(DbParameter dbParameter) =>
         _fragments.Add(new DbParameterContainer(dbParameter));
 
+    /// <summary>
+    /// Adds a fragment. Adapters can define their own fragments (for example <c>Sql.Unnest(rows)</c> in
+    /// <c>Cooke.Gnissel.Npgsql</c>); an adapter that does not know a fragment refuses to render it.
+    /// </summary>
+    public void AppendFragment(Fragment fragment) =>
+        _fragments.Add(fragment ?? throw new ArgumentNullException(nameof(fragment)));
+
+
     public abstract record Fragment;
 
     public sealed record Literal(string Value) : Fragment;
