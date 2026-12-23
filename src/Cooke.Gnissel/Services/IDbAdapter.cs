@@ -25,12 +25,15 @@ public interface IDbAdapter
             $"{GetType().Name} does not support read only or deferrable transactions"
         );
 
-    DbCommand CreateCommand();
-
     IDbConnector CreateConnector();
 
+    /// <summary>
+    /// Applies the migrations that have not been applied. <paramref name="options"/> are those of the context:
+    /// use its command timeout for the statements of the migrations.
+    /// </summary>
     ValueTask Migrate(
         IReadOnlyCollection<Migration> migrations,
+        DbOptions options,
         CancellationToken cancellationToken
     );
 }

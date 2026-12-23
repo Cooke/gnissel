@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Cooke.Gnissel.Queries;
 
 namespace Cooke.Gnissel.Internals;
 
@@ -129,6 +130,91 @@ internal static class DbExecutor
             }
 
             return await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await DisposeAsync(batch).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Executes the statements as one batch and returns the result of each.</summary>
+    public static async ValueTask<object?[]> ExecuteBatchWithResultsAsync(
+        DbOptions options,
+        IReadOnlyList<IStatement> statements,
+        CancellationToken cancellationToken
+    )
+    {
+        var results = new object?[statements.Count];
+        if (statements.Count == 0)
+        {
+            return results;
+        }
+
+        var batch = CreateBatch(options);
+        try
+        {
+            var sessionSql = options.RenderSessionVariables();
+            if (sessionSql is not null)
+            {
+                AddBatchCommand(batch, sessionSql);
+            }
+
+            var commands = new DbBatchCommand[statements.Count];
+            for (var i = 0; i < commands.Length; i++)
+            {
+                commands[i] = AddBatchCommand(batch, statements[i].RenderedSql);
+            }
+
+            var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                // The reader stands on the first result set and skips statements without one
+                var hasResultSet = reader.FieldCount > 0;
+                if (sessionSql is not null)
+                {
+                    hasResultSet = await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                for (var i = 0; i < commands.Length; i++)
+                {
+                    if (!statements[i].ReadsRows)
+                    {
+                        continue;
+                    }
+
+                    if (!hasResultSet)
+                    {
+                        throw new InvalidOperationException(
+                            $"A query in the batch returned no result set. Use NonQuery for statements that do not return rows. SQL: {statements[i].RenderedSql.CommandText}"
+                        );
+                    }
+
+                    results[i] = await statements[i]
+                        .ReadResultAsync(reader, cancellationToken)
+                        .ConfigureAwait(false);
+                    hasResultSet = await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                // Result sets are matched to queries by position, so an extra one means that a query may have
+                // read the rows of another statement
+                if (hasResultSet)
+                {
+                    throw new InvalidOperationException(
+                        "The batch returned more result sets than it has queries. Use Query, QuerySingle or QuerySingleOrDefault instead of NonQuery for statements that return rows, and one statement per query."
+                    );
+                }
+            }
+
+            // Known when the whole batch has completed
+            for (var i = 0; i < commands.Length; i++)
+            {
+                if (!statements[i].ReadsRows)
+                {
+                    results[i] = commands[i].RecordsAffected;
+                }
+            }
+
+            return results;
         }
         finally
         {

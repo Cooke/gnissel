@@ -2,6 +2,10 @@ using System.Text;
 
 namespace Cooke.Gnissel;
 
+/// <summary>
+/// Maps <c>UserName</c> to <c>user_name</c>. Acronyms are one word: <c>UserID</c> maps to <c>user_id</c> and
+/// <c>HTTPServer</c> to <c>http_server</c>.
+/// </summary>
 public class SnakeCaseDbNameProvider : IDbNameProvider
 {
     public string ToColumnName(string memberName) => GetSnakeCaseName(memberName);
@@ -19,22 +23,23 @@ public class SnakeCaseDbNameProvider : IDbNameProvider
 
     private static string GetSnakeCaseName(string name)
     {
-        var sb = new StringBuilder();
-        foreach (var c in name)
+        var sb = new StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++)
         {
-            if (char.IsUpper(c))
+            var c = name[i];
+            // A word starts at an upper case letter after a lower case letter or digit (UserName), and at the
+            // last letter of an acronym that is followed by a word (HTTPServer)
+            if (
+                i > 0
+                && char.IsUpper(c)
+                && name[i - 1] != '_'
+                && (!char.IsUpper(name[i - 1]) || i + 1 < name.Length && char.IsLower(name[i + 1]))
+            )
             {
-                if (sb.Length > 0)
-                {
-                    sb.Append('_');
-                }
+                sb.Append('_');
+            }
 
-                sb.Append(char.ToLower(c));
-            }
-            else
-            {
-                sb.Append(c);
-            }
+            sb.Append(char.ToLowerInvariant(c));
         }
 
         return sb.ToString();

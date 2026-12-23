@@ -45,7 +45,7 @@ If a mapper is missing at run time, the exception names the type and tells you t
 
 | Name provider | `UserName` maps to |
 | --- | --- |
-| `SnakeCaseDbNameProvider` | `user_name` |
+| `SnakeCaseDbNameProvider` | `user_name` (acronyms are one word: `UserID` maps to `user_id`) |
 | `DefaultDbNameProvider` | `UserName` |
 
 Implement `IDbNameProvider` for other conventions. Override a single member with `[DbName]`:
@@ -93,7 +93,7 @@ or per enum: `[DbMap(Technique = MappingTechnique.AsString)] public enum Role { 
 
 ## Mapping a type to a single database value
 
-`AsIs` hands the whole object to the driver as one value, for example a JSON column:
+The attribute works on classes, structs and enums. `AsIs` hands the whole object to the driver as one value, for example a JSON column:
 
 ```csharp
 [DbMap(Technique = MappingTechnique.AsIs, DbTypeName = "jsonb")]
@@ -122,9 +122,19 @@ public partial class UserRepository(DbContext db)
 
 If no mappers class can access a queried type, the build warns with `GNISSEL006`.
 
-## Arrays
+## Arrays and collections
 
-Arrays of built-in types are passed to the driver as one parameter: `WHERE id = ANY({ids})`.
+A collection is one parameter or one column, an array in the database: `WHERE id = ANY({ids})`. The elements can
+be built-in types, wrapper types (`UserId[]`), enums, and types with `AsIs` and a `DbTypeName` (`jsonb[]`).
+
+- Parameters: arrays and the generic collection types (`List<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`,
+  `HashSet<T>`, `ImmutableArray<T>`, ...).
+- Columns: arrays, `List<T>`, `IEnumerable<T>`, `ICollection<T>`, `IList<T>`, `IReadOnlyCollection<T>`,
+  `IReadOnlyList<T>`, `HashSet<T>`, `ISet<T>`, `IReadOnlySet<T>`, `ImmutableArray<T>`, `ImmutableList<T>`,
+  `ImmutableHashSet<T>`.
+
+A collection of objects with several members is not an array of values. Send it as JSON (`{items:jsonb}`) or, in
+PostgreSQL, as rows with `Sql.Unnest(items)`.
 
 ## Compiler diagnostics
 

@@ -4,7 +4,7 @@ using Cooke.Gnissel.Services;
 namespace Cooke.Gnissel;
 
 /// <summary>
-/// Immutable configuration shared by a <see cref="DbContext"/> and its tables: the database adapter, the
+/// Immutable configuration of a <see cref="DbContext"/>: the database adapter, the
 /// (source generated) mappers, the connector that decides which connection statements run on, and optional
 /// session variables used for row level security.
 /// </summary>
@@ -88,10 +88,6 @@ public class DbOptions
 
         return new(DbAdapter, MapperProvider, DbConnector, _sessionVariablesProvider, seconds);
     }
-
-    /// <summary>Returns a copy of the options that uses the connection's default command timeout.</summary>
-    public DbOptions WithoutCommandTimeout() =>
-        new(DbAdapter, MapperProvider, DbConnector, _sessionVariablesProvider, null);
 
     /// <summary>
     /// Returns a copy of the options where the given session variables are set transaction-locally in front of
@@ -199,11 +195,7 @@ public class DbOptions
 
     public ObjectReader<T> GetReader<T>() => MapperProvider.ReaderProvider.Get<T>();
 
-    public IObjectReader GetReader(Type type) => MapperProvider.ReaderProvider.Get(type);
-
     public ObjectWriter<T> GetWriter<T>() => MapperProvider.WriterProvider.Get<T>();
-
-    public IObjectWriter GetWriter(Type type) => MapperProvider.WriterProvider.Get(type);
 
     private static void Validate(IReadOnlyList<SessionVariable> variables)
     {

@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Npgsql;
 
-public class NpgsqlDbConnector(NpgsqlDataSource dataSource) : IDbConnector
+internal sealed class NpgsqlDbConnector(NpgsqlDataSource dataSource) : IDbConnector
 {
     public DbCommand CreateCommand() => dataSource.CreateCommand();
 

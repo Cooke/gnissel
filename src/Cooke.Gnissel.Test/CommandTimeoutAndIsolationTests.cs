@@ -106,8 +106,6 @@ public partial class CommandTimeoutAndIsolationTests
         Assert.Equal(1, seconds);
         Assert.NotNull(caught);
         Assert.True(IsTimeout(caught), caught.ToString());
-
-        Assert.Null(db.Options.WithoutCommandTimeout().CommandTimeoutSeconds);
     }
 
     [Fact]

@@ -52,6 +52,65 @@ public partial class MigrationTests : IClassFixture<ClassLifetime<MigrationTests
         await _db.Query<string>($"SELECT id FROM __migration_history ORDER BY id").ToArrayAsync();
 
     [Fact]
+    public async Task SqlMigrationExecutesSeveralStatements()
+    {
+        await _db.Migrate([
+            new SqlMigration(
+                "a",
+                $"CREATE TABLE mig_a (id integer primary key); INSERT INTO mig_a VALUES (1), (2);"
+            ),
+            new SqlMigration("b", $"INSERT INTO {Sql.Id("mig_a")} VALUES (3)"),
+        ]);
+
+        Assert.Equal(3, await _db.QuerySingle<int>($"SELECT count(*)::int FROM mig_a"));
+        Assert.Equal(new[] { "a", "b" }, await History());
+    }
+
+    // The example of docs/migrations.md
+    [Fact]
+    public async Task FuncMigrationQueriesAndUpdates()
+    {
+        await _db.Migrate([
+            new SqlMigration("create", $"create table mig_users(id integer primary key); insert into mig_users values (7)"),
+            new SqlMigration("add name", $"alter table mig_users add column name text"),
+            new FuncMigration("fill names", async (db, ct) =>
+            {
+                var ids = await db.Query<int>($"select id from mig_users").ToArrayAsync(ct);
+                await db.NonQuery($"update mig_users set name = 'user ' || id where id = any({ids})").ExecuteAsync(ct);
+            }),
+        ]);
+
+        Assert.Equal("user 7", await _db.QuerySingle<string>($"SELECT name FROM mig_users"));
+    }
+
+    [Fact]
+    public async Task CommandTimeoutOfTheContextAppliesToMigrations()
+    {
+        var connectionString = Fixture.CreateConnectionStringBuilder();
+        connectionString.CommandTimeout = 1;
+        await using var dataSource = NpgsqlDataSource.Create(connectionString.ConnectionString);
+        var db = new DbContext(new NpgsqlDbAdapter(dataSource), _db.Options.MapperProvider);
+        var slow = new SqlMigration("slow", $"SELECT pg_sleep(1.5)");
+
+        await Assert.ThrowsAnyAsync<NpgsqlException>(async () => await db.Migrate([slow]));
+        await db.WithCommandTimeout(TimeSpan.FromSeconds(20)).Migrate([slow]);
+
+        Assert.Equal(new[] { "slow" }, await History());
+    }
+
+    [Fact]
+    public async Task WaitingForAnotherMigratorIsNotLimitedByTheCommandTimeout()
+    {
+        var first = _db.Migrate([new SqlMigration("slow", $"SELECT pg_sleep(2.5)")]).AsTask();
+        await Task.Delay(300);
+        await _db.WithCommandTimeout(TimeSpan.FromSeconds(1))
+            .Migrate([new SqlMigration("slow", $"SELECT 1"), new SqlMigration("next", $"SELECT 1")]);
+        await first;
+
+        Assert.Equal(new[] { "next", "slow" }, await History());
+    }
+
+    [Fact]
     public async Task Migrate()
     {
         var migrations = new List<FuncMigration>()

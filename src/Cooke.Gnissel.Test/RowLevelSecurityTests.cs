@@ -483,7 +483,7 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
     public async Task TransactionOfStatementsRespectsTenant()
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
-        await db.Transaction(
+        await db.Batch(
             db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({50}, {"t1"})"),
             db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({51}, {"t2"})")
         );
@@ -497,7 +497,7 @@ public partial class RowLevelSecurityTests : IClassFixture<ClassLifetime<RowLeve
     {
         var db = _db.WithSessionVariables(Tenant(TenantA));
         await Assert.ThrowsAsync<PostgresException>(async () =>
-            await db.Transaction(
+            await db.Batch(
                 db.NonQuery($"INSERT INTO rls_docs (id, title) VALUES ({52}, {"ok"})"),
                 db.NonQuery($"INSERT INTO rls_docs (id, tenant_id, title) VALUES ({53}, {TenantB}, {"evil"})")
             )

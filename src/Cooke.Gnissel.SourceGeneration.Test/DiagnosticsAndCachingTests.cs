@@ -280,7 +280,7 @@ public partial class GeneratorTests
                         await db.NonQuery($"DELETE FROM users").ExecuteAsync();
                     }
 
-                    public static INonQuery Create(AppDbContext db) => db.NonQuery($"SELECT 1");
+                    public static NonQuery Create(AppDbContext db) => db.NonQuery($"SELECT 1");
                 }
 
                 [DbMappers]

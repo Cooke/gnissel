@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Cooke.Gnissel.Queries;
 using Cooke.Gnissel.Services;
 using Cooke.Gnissel.Services.Implementations;
 using Microsoft.Extensions.Logging;
@@ -13,6 +12,7 @@ public partial class NpgsqlDbAdapter
 
     public async ValueTask Migrate(
         IReadOnlyCollection<Migration> migrations,
+        DbOptions options,
         CancellationToken cancellationToken
     )
     {
@@ -20,13 +20,22 @@ public partial class NpgsqlDbAdapter
         await using var _ = connection.ConfigureAwait(false);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-        var mapperProvider = new MapperProvider();
+        var migrationOptions = new DbOptions(this, new MapperProvider());
+        if (options.CommandTimeoutSeconds is { } seconds)
+        {
+            migrationOptions = migrationOptions.WithCommandTimeout(
+                seconds == 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(seconds)
+            );
+        }
+
         var db = new DbContext(
-            new DbOptions(this, mapperProvider, new FixedConnectionDbConnector(connection, this))
+            migrationOptions.WithConnector(new FixedConnectionDbConnector(connection))
         );
 
-        // A session level advisory lock serializes concurrent migrators (for example several app instances starting)
-        await db.NonQuery($"SELECT pg_advisory_lock({MigrationLockId})")
+        // A session level advisory lock serializes concurrent migrators (for example several app instances starting).
+        // How long the others wait depends on the migrations, so only the cancellation token limits it.
+        await db.WithCommandTimeout(Timeout.InfiniteTimeSpan)
+            .NonQuery($"SELECT pg_advisory_lock({MigrationLockId})")
             .ExecuteAsync(cancellationToken)
             .ConfigureAwait(false);
         try
@@ -44,7 +53,7 @@ public partial class NpgsqlDbAdapter
                 .ConfigureAwait(false);
 
             var appliedMigrationIds = await db.Query<string>($"SELECT id FROM __migration_history")
-                .ToHashSetAsync(cancellationToken)
+                .ToHashSetAsync(cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
             foreach (var migration in migrations)
@@ -59,10 +68,8 @@ public partial class NpgsqlDbAdapter
                     .ConfigureAwait(false);
                 await using var __ = transaction.ConfigureAwait(false);
                 var transactionDb = new DbContext(
-                    new DbOptions(
-                        this,
-                        mapperProvider,
-                        new FixedConnectionDbConnector(connection, this, transaction)
+                    migrationOptions.WithConnector(
+                        new FixedConnectionDbConnector(connection, transaction)
                     )
                 );
 
@@ -109,11 +116,6 @@ public partial class NpgsqlDbAdapter
                 (reader, ordinalReader) => reader.GetFieldValue<TOut>(ordinalReader.Read()),
                 () => [new NextOrdinalReadDescriptor()]
             );
-
-        public IObjectReader Get(Type type) =>
-            throw new NotSupportedException(
-                "The DbContext passed to migrations only supports single value queries. Use your application's DbContext inside the migration if you need mapped types."
-            );
     }
 
     private class FieldValueObjectWriterProvider : IObjectWriterProvider
@@ -122,11 +124,6 @@ public partial class NpgsqlDbAdapter
             new(
                 (value, writer) => writer.Write(value),
                 () => [new UnspecifiedColumnWriteDescriptor()]
-            );
-
-        public IObjectWriter Get(Type type) =>
-            throw new NotSupportedException(
-                "The DbContext passed to migrations only supports parameters of database native types."
             );
     }
 

@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace Cooke.Gnissel.Test;
 
-/// <summary>Transactions made of statements (<c>db.Transaction(params INonQuery[])</c>) and batches.</summary>
+/// <summary>Batches of statements.</summary>
 public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionTests>>, IOneTimeSetup, IAsyncLifetime
 {
     private static NpgsqlDataSource _dataSource = null!;
@@ -50,17 +50,9 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
         await _db.Query<User>($"SELECT * FROM stmt_users ORDER BY id").ToArrayAsync();
 
     [Fact]
-    public async Task Transaction()
+    public async Task BatchWithInterpolatedStatements()
     {
-        await _db.Transaction(_db.InsertUser(new User(1, "Bob", 25)));
-
-        Assert.Equal(new[] { new User(1, "Bob", 25) }, await AllUsers());
-    }
-
-    [Fact]
-    public async Task TransactionWithMultipleStatements()
-    {
-        await _db.Transaction(
+        await _db.Batch(
             _db.InsertUser(new User(1, "Bob", 25)),
             _db.NonQuery($"INSERT INTO stmt_users (id, name, age) VALUES ({2}, {"Alice"}, {30})"),
             _db.NonQuery($"UPDATE stmt_users SET age = age + 1")
@@ -70,36 +62,12 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     }
 
     [Fact]
-    public async Task TransactionFromEnumerable()
+    public async Task FailedBatchDoesNotUndoEarlierCommittedWork()
     {
-        var statements = Enumerable
-            .Range(1, 5)
-            .Select(i => _db.NonQuery($"INSERT INTO stmt_users (id, name, age) VALUES ({i}, {"u" + i}, {i})"));
-
-        await _db.Transaction(statements);
-
-        Assert.Equal(5, (await AllUsers()).Length);
-    }
-
-    [Fact]
-    public async Task TransactionAbort()
-    {
-        await Assert.ThrowsAnyAsync<PostgresException>(async () =>
-                await _db.Transaction(
-                    _db.InsertUser(new User(1, "Bob", 25)),
-                    _db.InsertUser(new User(1, "Bob", 25))
-                ));
-
-        Assert.Empty(await AllUsers());
-    }
-
-    [Fact]
-    public async Task TransactionAbortDoesNotUndoEarlierCommittedWork()
-    {
-        await _db.Transaction(_db.InsertUser(new User(1, "Bob", 25)));
+        await _db.Batch(_db.InsertUser(new User(1, "Bob", 25)));
 
         await Assert.ThrowsAnyAsync<PostgresException>(async () =>
-                await _db.Transaction(
+                await _db.Batch(
                     _db.InsertUser(new User(2, "Alice", 30)),
                     _db.InsertUser(new User(1, "Dup", 1))
                 ));
@@ -108,21 +76,13 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     }
 
     [Fact]
-    public async Task EmptyTransactionIsNoOp()
-    {
-        await _db.Transaction();
-        await _db.Transaction(Array.Empty<INonQuery>());
-        Assert.Empty(await AllUsers());
-    }
-
-    [Fact]
-    public async Task TransactionWithPreCancelledTokenThrowsAndDoesNothing()
+    public async Task BatchWithPreCancelledTokenThrowsAndDoesNothing()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-                await _db.Transaction([_db.InsertUser(new User(1, "Bob", 25))], cts.Token));
+                await _db.Batch([_db.InsertUser(new User(1, "Bob", 25))], cts.Token));
         Assert.Empty(await AllUsers());
     }
 
@@ -160,7 +120,7 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     public async Task BatchFromEnumerable()
     {
         var affected = await _db.Batch(
-            new INonQuery[]
+            new NonQuery[]
             {
                 _db.InsertUser(new User(1, "Bob", 25)),
                 _db.InsertUser(new User(2, "Alice", 30)),
@@ -173,8 +133,8 @@ public partial class TransactionTests : IClassFixture<ClassLifetime<TransactionT
     public async Task EmptyBatchIsNoOpReturningZero()
     {
         Assert.Equal(0, await _db.Batch());
-        Assert.Equal(0, await _db.Batch(Array.Empty<INonQuery>().AsEnumerable()));
-        Assert.Equal(0, await _db.Batch(new List<INonQuery>()));
+        Assert.Equal(0, await _db.Batch(Array.Empty<NonQuery>().AsEnumerable()));
+        Assert.Equal(0, await _db.Batch(new List<NonQuery>()));
     }
 
     [Fact]

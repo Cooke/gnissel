@@ -10,8 +10,48 @@
   a varying text mean for prepared statements, and what to do about it.
 - `GNISSEL101` (warning): a `string` that contains SQL is interpolated into SQL, for example
   `var filter = $"name = {name}"` or `{(on ? $"AND active" : $"")}`. It becomes a parameter value, not SQL.
+- **Batches with results:** `var (users, count) = await db.Batch(db.Query<User>($"..."), db.QuerySingle<int>($"..."))`
+  sends up to four different queries and statements in one round trip and returns the result of each. A list of
+  queries of the same kind returns an array of results. See
+  [transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md#2-a-batch).
+- **Collections of ids and enums** as parameters and columns: `= ANY({ids})` with `UserId[]`, enums stored as text
+  or integers, and any generic collection type (`IReadOnlyList<int>`, `HashSet<int>`, `ImmutableArray<int>`, ...).
+  Previously only arrays and `List<T>` of types known to Npgsql worked, and others failed at run time. See
+  [arrays and collections](https://github.com/Cooke/gnissel/blob/main/docs/mapping.md#arrays-and-collections).
+- `SqlMigration(id, $"...")` for migrations that are only SQL.
+- `[DbMap]` can be placed on structs.
+
+### Changed (breaking)
+
+- `SnakeCaseDbNameProvider` treats an acronym as one word: `UserID` maps to `user_id` and `HTTPServer` to
+  `http_server` (previously `user_i_d`, `h_t_t_p_server`). Use `[DbName]` for columns with the old names.
+- `Batch` takes `NonQuery` statements, or `IStatement<T>` for batches with results. `INonQuery` and `IQuery<T>` are
+  removed: use `NonQuery` and `Query<T>`, or `IStatement<T>`.
+- A collection of wrapper types sent with `{ids:jsonb}` is now an array of the values (`[1, 2]`), not of objects.
+- Adapters: `IDbAdapter.Migrate` gets the `DbOptions` of the context, `IDbAdapter.CreateCommand` is removed, and
+  `FixedConnectionDbConnector` no longer takes the adapter.
+
+### Removed (breaking)
+
+- `db.Transaction(statement1, statement2)` and `db.Transaction(statements)`: use `db.Batch(...)`, which is just as
+  atomic. `db.Transaction(async tx => ...)` is unchanged.
+- The `GroupBy` methods for tuples and the namespace `Cooke.Gnissel.AsyncEnumerable`: use LINQ, for example
+  `rows.GroupBy(x => x.user, x => x.device)`.
+- `ToHashSetAsync` and `ToDictionaryAsync` on `Query<T>`: the methods with the same names in `System.Linq` are used
+  instead. Name the token if you pass one: `ToHashSetAsync(cancellationToken: ct)`.
+- `Sql.AppendSql`, `AppendIdentifier`, `AppendParameter`, `AppendDbParameter` and the fragments
+  `RuntimeTypedParameter` and `DbParameterContainer`: compose with interpolation, `Sql.And`, `Sql.Or` and `Sql.Join`,
+  and give a database type with `{value:type}`.
+- Unused members: `DbOptions.WithoutCommandTimeout`, the `GetReader(Type)`/`GetWriter(Type)` lookups,
+  `IObjectReader.Create`, and `MemberChain` of the descriptors. `NpgsqlDbConnector` is internal.
 
 ### Fixed
+
+- `Migrate` ignored `WithCommandTimeout`, so a slow migration failed after the default 30 seconds. Waiting for
+  another application instance that is migrating is no longer limited by the command timeout either.
+- `SnakeCaseDbNameProvider` depended on the culture: with Turkish, `Id` became `ıd`.
+- An enum based on `long` or `uint` and mapped `AsInteger` was cut to 32 bits when written.
+- `[DbMap(Technique = MappingTechnique.AsIs)]` on an enum generated code that did not compile.
 
 - Parameters in a fragment (`Sql filter = $"price > {price}"`, `filters.Add($"...")`) are discovered by the
   source generator. Previously the statement failed at run time with "No writer found" unless the type was also

@@ -5,11 +5,6 @@ namespace Cooke.Gnissel;
 
 public interface IObjectReader
 {
-    public static IObjectReader Create<T>(
-        ObjectReaderFunc<T> read,
-        Func<ImmutableArray<ReadDescriptor>> readDescriptorsFunc
-    ) => new ObjectReader<T>(read, readDescriptorsFunc);
-
     Type ObjectType { get; }
 
     ImmutableArray<ReadDescriptor> ReadDescriptors { get; }
@@ -64,21 +59,20 @@ public abstract record ReadDescriptor
 public record NextOrdinalReadDescriptor : ReadDescriptor
 {
     public override ReadDescriptor WithParent(IDbNameProvider nameProvider, string parentMember) =>
-        new NameReadDescriptor(nameProvider.ToColumnName(parentMember), [parentMember]);
+        new NameReadDescriptor(nameProvider.ToColumnName(parentMember));
 
     public override ReadDescriptor WithParent(
         IDbNameProvider nameProvider,
         string parentName,
         string parentMember
-    ) => new NameReadDescriptor(parentName, [parentMember]);
+    ) => new NameReadDescriptor(parentName);
 }
 
-public record NameReadDescriptor(string Name, ImmutableArray<string> MemberChain) : ReadDescriptor
+public record NameReadDescriptor(string Name) : ReadDescriptor
 {
     public override ReadDescriptor WithParent(IDbNameProvider nameProvider, string parentMember) =>
         new NameReadDescriptor(
-            nameProvider.CombineColumnNames(nameProvider.ToColumnName(parentMember), Name),
-            [parentMember, .. MemberChain]
+            nameProvider.CombineColumnNames(nameProvider.ToColumnName(parentMember), Name)
         );
 
     public override ReadDescriptor WithParent(
@@ -87,7 +81,6 @@ public record NameReadDescriptor(string Name, ImmutableArray<string> MemberChain
         string parentMember
     ) =>
         new NameReadDescriptor(
-            nameProvider.CombineColumnNames(parentName, Name),
-            [parentMember, .. MemberChain]
+            nameProvider.CombineColumnNames(parentName, Name)
         );
 }

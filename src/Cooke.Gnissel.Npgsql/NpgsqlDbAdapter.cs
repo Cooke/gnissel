@@ -25,7 +25,5 @@ public sealed partial class NpgsqlDbAdapter(NpgsqlDataSource dataSource, ILogger
             ? new NpgsqlParameter { Value = (object?)value ?? DBNull.Value, DataTypeName = dbType }
             : new NpgsqlParameter<TValue> { TypedValue = value, DataTypeName = dbType };
 
-    public DbCommand CreateCommand() => new NpgsqlCommand();
-
     public IDbConnector CreateConnector() => new NpgsqlDbConnector(dataSource);
 }

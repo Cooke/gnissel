@@ -36,10 +36,5 @@ internal partial class DbMappers
             _provider ??= DictionaryObjectWriterProvider.From(GetAll());
             return _provider.Get<T>();
         }
-
-        public IObjectWriter Get(Type type)
-        {
-            throw new NotImplementedException();
-        }
     }
 }

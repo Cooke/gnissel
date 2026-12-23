@@ -276,13 +276,16 @@ public partial class GeneratorTests
         AssertNoErrors(result);
     }
 
-    [Fact]
-    public void EnumWithDbMapUsedDirectlyAndAsNullableMemberCompiles()
+    [Theory]
+    [InlineData("AsIs")]
+    [InlineData("AsString")]
+    [InlineData("AsInteger")]
+    public void EnumWithDbMapUsedDirectlyAndAsNullableMemberCompiles(string technique)
     {
         var result = Run(
             Prelude
-                + """
-                [DbMap(Technique = MappingTechnique.AsString)]
+                + $$"""
+                [DbMap(Technique = MappingTechnique.{{technique}})]
                 public enum Role { Admin, User }
 
                 public record Account(int Id, Role? Role);

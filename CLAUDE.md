@@ -54,9 +54,9 @@ deliberately (it decides the minimum compiler version for consumers of the gener
 ### Projects
 
 1. **Cooke.Gnissel** - database agnostic core
-   - `DbContext`: `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>`, `NonQuery`, `Batch`, `Transaction`, `Migrate`
-   - `Sql`: interpolated string handler; fragments `Literal`, `Identifier`, `Parameter<T>`,
-     `RuntimeTypedParameter`, `DbParameterContainer`, and adapter defined fragments (`AppendFragment`). A `Sql`
+   - `DbContext`: `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>`, `NonQuery`, `Batch`, `Transaction`, `Migrate`.
+     All statements implement `IStatement<TResult>`, which `Batch` uses to return several results
+   - `Sql`: interpolated string handler; fragments `Literal`, `Identifier`, `Parameter<T>`, and adapter defined fragments (`AppendFragment`). A `Sql`
      interpolated into another is composed. `And`/`Or`/`Join`/`Empty` are the whole dynamic SQL API; keep it at
      fragments, not a builder
    - `Internals/DbExecutor`: the single place where commands are executed
@@ -85,6 +85,8 @@ deliberately (it decides the minimum compiler version for consumers of the gener
      predicates are deliberately narrow (generic `Query`/`QuerySingle`/`QuerySingleOrDefault` calls, `NonQuery`,
      `Copy`, `Unnest`, `[DbMap]`, and interpolated strings that can be a `Sql`: `SqlStrings.cs`), because the semantic transform reruns for every matching node on each compilation change
    - `Generator.DbReaders.Reader*.cs`, `Generator.DbWriters.Writer*.cs`: code generation
+   - `Generator.Collections.cs`: collections of single values (`UserId[]`, `IReadOnlyList<Role>`) are converted
+     to and from arrays the driver supports
    - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`;
      `SqlTextAsParameterAnalyzer.cs`: `GNISSEL101`
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)

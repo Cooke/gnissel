@@ -10,7 +10,6 @@ no change tracking and no navigation properties: every read and write is SQL.
 ```csharp
 using Cooke.Gnissel;
 using Cooke.Gnissel.Npgsql;
-using Cooke.Gnissel.Queries;   // ToArrayAsync, ToListAsync, ...
 using Npgsql;
 
 [DbMappers]                              // must be partial; the source generator fills it in
@@ -70,7 +69,7 @@ int affected = await db.NonQuery($"UPDATE users SET name = {name} WHERE id = {id
 // Explicit database type for a parameter
 await db.NonQuery($"INSERT INTO docs(body) VALUES ({json:jsonb})");
 
-// IN lists: pass an array
+// IN lists: pass a collection (int[], List<int>, UserId[], IReadOnlyList<SomeEnum>, ...)
 var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").ToArrayAsync();
 
 // Optional filters. Sql.And without conditions is TRUE (every row): check for that before UPDATE/DELETE.
@@ -85,7 +84,12 @@ var found = await db.Query<User>($"SELECT * FROM users WHERE {Sql.And(filters)}"
 //   WHERE ({name} IS NULL OR name = {name}) AND ({minAge} IS NULL OR age >= {minAge})
 
 // Several statements in one round trip (atomic)
-await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
+int total = await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
+
+// Several queries in one round trip: T[] for Query, the row for QuerySingle, affected rows for NonQuery (max 4)
+var (page, count) = await db.Batch(
+    db.Query<User>($"SELECT * FROM users ORDER BY id LIMIT 20"),
+    db.QuerySingle<int>($"SELECT count(*)::int FROM users"));
 
 // A long batch: wait longer than the default 30 s on the client
 await db.WithCommandTimeout(TimeSpan.FromMinutes(10)).Batch(statements);
@@ -222,7 +226,6 @@ There is no insert/update helper for objects: write the statement and pass the m
 | `No reader/writer found for type X` | Add `[DbMap(typeof(X))]` to the `[DbMappers]` class; the class must be `partial`. |
 | Warning `GNISSEL006` | A queried type is `private`. Make it `internal`/`public`, or declare a `[DbMappers]` class inside the same class. |
 | `column "x" was not found` | Name provider mismatch or missing alias; the message lists the returned columns. |
-| `ToArrayAsync` is ambiguous | Call it directly on the query, or add `using Cooke.Gnissel.Queries;`. |
 | `TContext must implement IDbContext<TContext>` (`WithSessionVariables`, `WithCommandTimeout`), or `tx` is a `DbContext` instead of the derived type | Add `IDbContext<AppDbContext>` and the static `Create` method to the derived context. |
 | `Exception while reading from stream` / `TimeoutException` on a long batch | The client's 30 s default; use `db.WithCommandTimeout(...)`. |
 | `ArgumentException` from `Copy` about column order | List the COPY columns in the order of the row type's members (constructor/properties). |

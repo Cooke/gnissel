@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
@@ -37,11 +36,6 @@ public class Sql
         _fragments = new List<Fragment>();
     }
 
-    public Sql(int fragmentCapacity)
-    {
-        _fragments = new List<Fragment>(fragmentCapacity);
-    }
-
     public Sql(int literalLength, int formattedCount)
     {
         // An interpolated string has at most one literal in front of, between and after each formatted value
@@ -50,14 +44,10 @@ public class Sql
 
     public IReadOnlyList<Fragment> Fragments => _fragments;
 
-    public void AppendSql(Sql sql) => _fragments.AddRange(sql._fragments);
-
     public void AppendLiteral(string s) => _fragments.Add(new Literal(s));
 
     /// <summary>Creates a quoted identifier (table or column name) for use in an interpolated SQL string.</summary>
     public static Identifier Id(string identifier) => new(identifier);
-
-    public void AppendIdentifier(string identifier) => _fragments.Add(new Identifier(identifier));
 
     public readonly record struct Raw(string Value);
 
@@ -76,24 +66,14 @@ public class Sql
     {
         if (sql is not null)
         {
-            AppendSql(sql);
+            _fragments.AddRange(sql._fragments);
         }
     }
 
-    public void AppendFormatted<T>(T t) => AppendParameter(t);
+    public void AppendFormatted<T>(T t) => _fragments.Add(new Parameter<T>(t, null));
 
     public void AppendFormatted<T>(T t, string? format) =>
         _fragments.Add(new Parameter<T>(t, format));
-
-    public void AppendParameter<T>(T t) => _fragments.Add(new Parameter<T>(t, null));
-
-    public void AppendParameter(Type type, object? value) =>
-        _fragments.Add(new RuntimeTypedParameter(type, value, null));
-
-    public void AppendParameter(Parameter parameter) => _fragments.Add(parameter);
-
-    public void AppendDbParameter(DbParameter dbParameter) =>
-        _fragments.Add(new DbParameterContainer(dbParameter));
 
     /// <summary>
     /// Adds a fragment. Adapters can define their own fragments (for example <c>Sql.Unnest(rows)</c> in
@@ -102,12 +82,11 @@ public class Sql
     public void AppendFragment(Fragment fragment) =>
         _fragments.Add(fragment ?? throw new ArgumentNullException(nameof(fragment)));
 
-
     /// <summary>
     /// SQL without any text, for the branch that adds nothing:
     /// <c>{(onlyActive ? $"AND active" : Sql.Empty)}</c>.
     /// </summary>
-    public static Sql Empty => new(0);
+    public static Sql Empty => new();
 
     // The params overloads take arrays: with params IEnumerable<Sql> the compiler warns (CS8620) for every
     // interpolated string that is passed directly.
@@ -184,7 +163,7 @@ public class Sql
                 result.AppendLiteral(separator);
             }
 
-            result.AppendSql(part);
+            result.AppendFormatted(part);
             first = false;
         }
 
@@ -207,7 +186,7 @@ public class Sql
             }
 
             result.AppendLiteral(result._fragments.Count == 0 ? "(" : separator + "(");
-            result.AppendSql(condition);
+            result.AppendFormatted(condition);
             result.AppendLiteral(")");
         }
 
@@ -238,19 +217,9 @@ public class Sql
         public override void WriteParameter(ISqlParameterWriter writer) =>
             writer.Write(Value, Format);
     }
-
-    public sealed record RuntimeTypedParameter(Type Type, object? Value, string? Format) : Parameter
-    {
-        public override void WriteParameter(ISqlParameterWriter writer) =>
-            writer.Write(Type, Value, Format);
-    }
-
-    public sealed record DbParameterContainer(DbParameter Value) : Fragment;
 }
 
 public interface ISqlParameterWriter
 {
     void Write<T>(T value, string? dbType = null);
-
-    void Write(Type type, object? value, string? dbType = null);
 }

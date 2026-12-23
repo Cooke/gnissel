@@ -10,7 +10,7 @@ namespace Cooke.Gnissel.Queries;
 /// database until the query is enumerated (<c>await foreach</c>) or materialized with
 /// <c>ToArrayAsync</c>/<c>ToListAsync</c>. A query object can be executed multiple times, but not concurrently.
 /// </summary>
-public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
+public class Query<TOut> : IStatement<TOut[]>, IAsyncEnumerable<TOut>
 {
     private readonly DbOptions _options;
     private readonly ObjectReader<TOut>? _objectReader;
@@ -78,8 +78,8 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
         CancellationToken cancellationToken = default
     ) => ToAsyncEnumerable(cancellationToken).GetAsyncEnumerator(cancellationToken);
 
-    // Instance methods take precedence over the System.Linq.AsyncEnumerable extension methods with the same
-    // names, which would otherwise be ambiguous with the IQuery<T> extensions.
+    // These avoid the async iterator. The other materializers (ToHashSetAsync, ToDictionaryAsync, FirstAsync, ...)
+    // come from System.Linq.AsyncEnumerable.
 
     /// <summary>Executes the query and returns all rows as an array.</summary>
     public async ValueTask<TOut[]> ToArrayAsync(CancellationToken cancellationToken = default) =>
@@ -93,30 +93,17 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
         return result;
     }
 
-    /// <summary>Executes the query and returns the distinct rows as a set.</summary>
-    public async ValueTask<HashSet<TOut>> ToHashSetAsync(
-        CancellationToken cancellationToken = default
-    ) => [.. await ToListAsync(cancellationToken).ConfigureAwait(false)];
+    bool IStatement.ReadsRows => true;
 
-    /// <summary>Executes the query and returns the rows as a dictionary.</summary>
-    public async ValueTask<Dictionary<TKey, TOut>> ToDictionaryAsync<TKey>(
-        Func<TOut, TKey> keySelector,
-        CancellationToken cancellationToken = default
+    async ValueTask<object?> IStatement.ReadResultAsync(
+        DbDataReader reader,
+        CancellationToken cancellationToken
     )
-        where TKey : notnull =>
-        (await ToListAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(keySelector);
-
-    /// <summary>Executes the query and returns the rows as a dictionary.</summary>
-    public async ValueTask<Dictionary<TKey, TElement>> ToDictionaryAsync<TKey, TElement>(
-        Func<TOut, TKey> keySelector,
-        Func<TOut, TElement> elementSelector,
-        CancellationToken cancellationToken = default
-    )
-        where TKey : notnull =>
-        (await ToListAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(
-            keySelector,
-            elementSelector
-        );
+    {
+        var rows = new List<TOut>();
+        await ReadIntoAsync(reader, rows, int.MaxValue, cancellationToken).ConfigureAwait(false);
+        return rows.ToArray();
+    }
 
     /// <summary>
     /// Reads at most <paramref name="maxRows"/> rows into <paramref name="destination"/> without going
@@ -132,8 +119,18 @@ public class Query<TOut> : IQuery<TOut>, IAsyncEnumerable<TOut>
             .ExecuteReaderAsync(_options, RenderedSql, cancellationToken)
             .ConfigureAwait(false);
         await using var _ = lease.ConfigureAwait(false);
-        var reader = lease.Reader;
+        return await ReadIntoAsync(lease.Reader, destination, maxRows, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
+    /// <summary>Reads the current result set of <paramref name="reader"/>.</summary>
+    internal async ValueTask<bool> ReadIntoAsync(
+        DbDataReader reader,
+        List<TOut> destination,
+        int maxRows,
+        CancellationToken cancellationToken
+    )
+    {
         if (_mapper is { } mapper)
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))

@@ -19,7 +19,7 @@ public partial class NpgsqlDbAdapter
                 case Sql.Literal { Value: var s }:
                     estimatedQueryLength += s.Length;
                     break;
-                case Sql.Parameter or Sql.DbParameterContainer:
+                case Sql.Parameter:
                     estimatedQueryLength += 4;
                     numParameters++;
                     break;
@@ -46,11 +46,6 @@ public partial class NpgsqlDbAdapter
 
                 case Sql.Identifier { Value: var identifier }:
                     AppendIdentifier(sb, identifier);
-                    break;
-
-                case Sql.DbParameterContainer p:
-                    AppendPlaceholder(sb, parameterWriter.Parameters.Count + 1);
-                    parameterWriter.Parameters.Add(p.Value);
                     break;
 
                 case NpgsqlFragment fragment:
@@ -131,18 +126,6 @@ public partial class NpgsqlDbAdapter
         sb.Append('"');
     }
 
-    private static bool IsDirectParameterType(Type type) =>
-        type == typeof(string)
-        || type == typeof(int)
-        || type == typeof(long)
-        || type == typeof(bool)
-        || type == typeof(Guid)
-        || type == typeof(short)
-        || type == typeof(double)
-        || type == typeof(float)
-        || type == typeof(decimal)
-        || type == typeof(byte);
-
     private sealed class ParameterWriter(DbOptions options, int numParameters)
         : IParameterWriter,
             ISqlParameterWriter
@@ -162,27 +145,6 @@ public partial class NpgsqlDbAdapter
             try
             {
                 options.GetWriter<T>().Write(value, this);
-            }
-            finally
-            {
-                _dbTypeOverride = null;
-            }
-        }
-
-        void ISqlParameterWriter.Write(Type type, object? value, string? dbType)
-        {
-            if (IsDirectParameterType(Nullable.GetUnderlyingType(type) ?? type))
-            {
-                Parameters.Add(
-                    new NpgsqlParameter { Value = value ?? DBNull.Value, DataTypeName = dbType }
-                );
-                return;
-            }
-
-            _dbTypeOverride = dbType;
-            try
-            {
-                options.GetWriter(type).Write(value, this);
             }
             finally
             {

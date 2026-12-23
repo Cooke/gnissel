@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using Cooke.Gnissel.Npgsql;
 
@@ -14,6 +14,35 @@ public partial class NamingConventionTests : IClassFixture<ClassLifetime<NamingC
     {
         _adapter = new NpgsqlDbAdapter(Fixture.DataSourceBuilder.Build());
         return Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData("UserName", "user_name")]
+    [InlineData("userName", "user_name")]
+    [InlineData("UserID", "user_id")]
+    [InlineData("HTTPServer", "http_server")]
+    [InlineData("IBAN", "iban")]
+    [InlineData("Address1", "address1")]
+    [InlineData("Address1Line", "address1_line")]
+    [InlineData("User_Name", "user_name")]
+    [InlineData("X", "x")]
+    public void SnakeCaseTreatsAcronymsAsOneWord(string member, string column) =>
+        Assert.Equal(column, new SnakeCaseDbNameProvider().ToColumnName(member));
+
+    [Fact]
+    public void SnakeCaseDoesNotDependOnTheCulture()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new("tr-TR");
+            Assert.Equal("user_id", new SnakeCaseDbNameProvider().ToColumnName("UserId"));
+            Assert.Equal("id", new SnakeCaseDbNameProvider().ToColumnName("Id"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

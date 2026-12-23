@@ -8,8 +8,6 @@ public interface IObjectWriter
 {
     Type ObjectType { get; }
 
-    void Write(object? value, IParameterWriter parameterWriter);
-
     ImmutableArray<WriteDescriptor> WriteDescriptors { get; }
 }
 
@@ -31,24 +29,6 @@ public class ObjectWriter<T>(
             return _writeDescriptors.Value;
         }
     }
-
-    void IObjectWriter.Write(object? value, IParameterWriter parameterWriter)
-    {
-        if (value is T valueAsT)
-        {
-            Write(valueAsT, parameterWriter);
-        }
-        else if (value is null && default(T) is null)
-        {
-            Write(default!, parameterWriter);
-        }
-        else
-        {
-            throw new InvalidOperationException(
-                $"Cannot write value of type {value?.GetType().ToString() ?? "null"} using the writer for {typeof(T)}"
-            );
-        }
-    }
 }
 
 public abstract record WriteDescriptor
@@ -65,22 +45,20 @@ public abstract record WriteDescriptor
 public record UnspecifiedColumnWriteDescriptor : WriteDescriptor
 {
     public override WriteDescriptor WithParent(IDbNameProvider nameProvider, string parentMember) =>
-        new ColumnWriteDescriptor(nameProvider.ToColumnName(parentMember), [parentMember]);
+        new ColumnWriteDescriptor(nameProvider.ToColumnName(parentMember));
 
     public override WriteDescriptor WithParent(
         IDbNameProvider nameProvider,
         string parentName,
         string parentMember
-    ) => new ColumnWriteDescriptor(parentName, [parentMember]);
+    ) => new ColumnWriteDescriptor(parentName);
 }
 
-public record ColumnWriteDescriptor(string Name, ImmutableArray<string> MemberChain)
-    : WriteDescriptor
+public record ColumnWriteDescriptor(string Name) : WriteDescriptor
 {
     public override WriteDescriptor WithParent(IDbNameProvider nameProvider, string parentMember) =>
         new ColumnWriteDescriptor(
-            nameProvider.CombineColumnNames(nameProvider.ToColumnName(parentMember), Name),
-            [parentMember, .. MemberChain]
+            nameProvider.CombineColumnNames(nameProvider.ToColumnName(parentMember), Name)
         );
 
     public override WriteDescriptor WithParent(
@@ -89,7 +67,6 @@ public record ColumnWriteDescriptor(string Name, ImmutableArray<string> MemberCh
         string parentMember
     ) =>
         new ColumnWriteDescriptor(
-            nameProvider.CombineColumnNames(parentName, Name),
-            [parentMember, .. MemberChain]
+            nameProvider.CombineColumnNames(parentName, Name)
         );
 }
