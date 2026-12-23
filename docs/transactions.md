@@ -44,10 +44,27 @@ await db.Batch(
     db.NonQuery($"INSERT INTO order_lines(order_id, product_id) VALUES ({orderId}, {productId})"));
 ```
 
+A batch can also hold queries, and then returns the result of each: an array of rows for `Query`, the row for
+`QuerySingle`/`QuerySingleOrDefault` and the number of affected rows for `NonQuery`.
+
+```csharp
+var (inserted, lines, total) = await db.Batch(
+    db.NonQuery($"INSERT INTO order_lines(order_id, product_id) VALUES ({orderId}, {productId})"),
+    db.Query<OrderLine>($"SELECT * FROM order_lines WHERE order_id = {orderId}"),
+    db.QuerySingle<decimal>($"SELECT sum(price) FROM order_lines WHERE order_id = {orderId}"));
+
+// Any number of queries of the same kind
+User[] users = await db.Batch(ids.Select(id => db.QuerySingle<User>($"SELECT * FROM users WHERE id = {id}")));
+```
+
+- Up to four different results; `NonQuery` statements only return their total.
+- Use `NonQuery` only for statements that return no rows, otherwise the batch throws: results are matched to
+  queries by position.
+- The rows are read after the database has executed the batch. A row that cannot be mapped, or a `QuerySingle`
+  without a row, throws but does not undo the other statements. Use a transaction around the batch if it must.
+
 A batch cannot use the result of one statement in the next one in code, but SQL can: use a subquery, a CTE
 (`WITH ... INSERT ... RETURNING`) or conditions like the ones above.
-
-`db.Transaction(statement1, statement2)` is the same thing with an explicit transaction around the batch.
 
 ## 3. An interactive transaction
 

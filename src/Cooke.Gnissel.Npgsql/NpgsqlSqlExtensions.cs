@@ -34,7 +34,7 @@ public static class NpgsqlSqlExtensions
         {
             ArgumentNullException.ThrowIfNull(rows);
             ArgumentException.ThrowIfNullOrWhiteSpace(alias);
-            var sql = new Sql(1);
+            var sql = new Sql();
             sql.AppendFragment(new UnnestFragment<T>(rows, alias));
             return sql;
         }

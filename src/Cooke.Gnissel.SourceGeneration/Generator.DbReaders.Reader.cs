@@ -21,15 +21,6 @@ public partial class Generator
             return;
         }
 
-        if (GetMapTechnique(type) == MappingTechnique.AsIs)
-        {
-            GenerateReaderProperty(sourceWriter, type);
-            GenerateReaderMetadata(sourceWriter, type, mappersClass);
-            GenerateReadMethod(type, mappersClass, sourceWriter);
-            WritePartialReadMappersClassEnd(mappersClass, sourceWriter);
-            return;
-        }
-
         GenerateReaderProperty(sourceWriter, type);
         GenerateReaderMetadata(sourceWriter, type, mappersClass);
 

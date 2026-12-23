@@ -76,7 +76,7 @@ public sealed class QueryNotExecutedAnalyzer : DiagnosticAnalyzer
         foreach (var @interface in type.AllInterfaces)
         {
             if (
-                @interface.Name is "INonQuery" or "IQuery"
+                @interface.Name is "IStatement"
                 && @interface.ContainingAssembly?.Name == "Cooke.Gnissel"
             )
             {

@@ -78,4 +78,14 @@ internal static class Diagnostics
         isEnabledByDefault: true,
         description: "Creating a Gnissel query or statement does not send anything to the database. A statement whose value is discarded is almost always a missing await."
     );
+
+    public static readonly DiagnosticDescriptor SqlTextAsParameter = new(
+        "GNISSEL101",
+        "SQL text is sent as a parameter",
+        "The string {0} looks like SQL but is a string here, so it is sent as one parameter value and not as part of the statement. Declare it as Sql (Sql filter = $\"...\";), use Sql.Empty for the branch without SQL, or build conditions with Sql.And/Sql.Or/Sql.Join.",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Every string interpolated into SQL becomes a parameter, also when the string itself was written with $\"...\". Only values of the type Sql are composed into the statement."
+    );
 }

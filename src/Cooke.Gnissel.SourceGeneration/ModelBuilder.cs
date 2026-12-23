@@ -106,6 +106,7 @@ internal static class ModelBuilder
             IsNullableValueType = IsNullableValueType(type),
             NullableUnderlying = nullableUnderlying,
             IsBuildIn = isBuildIn,
+            Collection = isBuildIn ? GetCollection(type) : null,
             AccessibilityText = AccessibilityToString(MemberAccessibility(type)),
             IsPublic = MemberAccessibility(type) == Accessibility.Public,
             IsPrivate = Narrow(EffectiveAccessibility(type)) == Accessibility.Private,
@@ -440,6 +441,142 @@ internal static class ModelBuilder
     private static bool IsBuildIn(ITypeSymbol type) =>
         type is IArrayTypeSymbol
         || GetRootNamespace(type)?.StartsWith("System") == true && !type.IsTupleType;
+
+    /// <summary>
+    /// Describes a collection whose elements are one database value each. Null for other types, for collections
+    /// of types with several members, and for those that the driver supports as they are (<c>int[]</c>).
+    /// </summary>
+    private static CollectionModel? GetCollection(ITypeSymbol type)
+    {
+        ITypeSymbol element;
+        var isNative = false;
+        string? readMethod;
+        switch (type)
+        {
+            case IArrayTypeSymbol { Rank: 1 } array:
+                element = array.ElementType;
+                isNative = true;
+                readMethod = "ToArray";
+                break;
+
+            case INamedTypeSymbol { TypeArguments.Length: 1 } named
+                when named.ContainingNamespace.ToDisplayString()
+                    is "System.Collections.Generic"
+                        or "System.Collections.Immutable"
+                    && named
+                        .AllInterfaces.Append(named)
+                        .Any(x =>
+                            x.OriginalDefinition.SpecialType
+                                == SpecialType.System_Collections_Generic_IEnumerable_T
+                            && SymbolEqualityComparer.Default.Equals(
+                                x.TypeArguments[0],
+                                named.TypeArguments[0]
+                            )
+                        ):
+                element = named.TypeArguments[0];
+                isNative = named.Name == "List";
+                readMethod = named.Name switch
+                {
+                    "List" => "ToList",
+                    "IEnumerable"
+                    or "ICollection"
+                    or "IList"
+                    or "IReadOnlyCollection"
+                    or "IReadOnlyList" => "ToArray",
+                    "HashSet" or "ISet" or "IReadOnlySet" => "ToHashSet",
+                    "ImmutableArray" => "ToImmutableArray",
+                    "ImmutableList" or "IImmutableList" => "ToImmutableList",
+                    "ImmutableHashSet" or "IImmutableSet" => "ToImmutableHashSet",
+                    _ => null,
+                };
+                break;
+
+            default:
+                return null;
+        }
+
+        var elementIsNullable =
+            IsNullableValueType(element)
+            || element
+                is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };
+        element = Unwrap(element);
+        var elementName = TypeName(element);
+        ReadTechnique(element, FindMapAttribute(element), out var technique, out var dbDataType);
+
+        CollectionModel Create(
+            CollectionElementKind kind,
+            ITypeSymbol value,
+            string? readMember = null,
+            string? writeMember = null
+        ) =>
+            new(
+                kind,
+                isNative,
+                readMethod,
+                elementName,
+                element.IsValueType,
+                elementIsNullable,
+                technique,
+                dbDataType,
+                TypeName(Unwrap(value)),
+                Unwrap(value).IsValueType,
+                IsNullableValueType(value)
+                    || value
+                        is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated },
+                readMember,
+                writeMember
+            );
+
+        if (technique == MappingTechnique.AsIs && !IsBuildIn(element))
+        {
+            return isNative && dbDataType is null
+                ? null
+                : Create(CollectionElementKind.AsIs, element);
+        }
+
+        if (element is INamedTypeSymbol { EnumUnderlyingType: { } underlying } && !IsBuildIn(element))
+        {
+            return technique == MappingTechnique.Custom
+                ? null
+                : Create(CollectionElementKind.Enum, underlying);
+        }
+
+        if (IsBuildIn(element))
+        {
+            return isNative ? null : Create(CollectionElementKind.Value, element);
+        }
+
+        if (technique != MappingTechnique.Default || element.IsTupleType)
+        {
+            return null;
+        }
+
+        // The same rule as for a single value: exactly one member, of a built-in type
+        var ctorParameters = GetCtorParametersOrNull(element);
+        var initProperties = GetInitializeProperties(element, ctorParameters);
+        var writeProperties = GetWriteProperties(element, ctorParameters);
+        if (
+            writeProperties.Length != 1
+            || (ctorParameters?.Length ?? 0) + initProperties.Length != 1
+            || !IsBuildIn(writeProperties[0].Type)
+            || writeProperties[0].Type is IArrayTypeSymbol
+            || GetCollection(writeProperties[0].Type) != null
+        )
+        {
+            return null;
+        }
+
+        return Create(
+            CollectionElementKind.Wrapper,
+            writeProperties[0].Type,
+            initProperties.FirstOrDefault()?.Name,
+            writeProperties[0].Name
+        );
+
+        static string TypeName(ITypeSymbol type) =>
+            type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+                .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+    }
 
     private static string? GetRootNamespace(ITypeSymbol typeSymbol)
     {

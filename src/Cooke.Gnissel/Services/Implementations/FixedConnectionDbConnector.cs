@@ -8,7 +8,6 @@ namespace Cooke.Gnissel.Services.Implementations;
 /// </summary>
 public sealed class FixedConnectionDbConnector(
     DbConnection connection,
-    IDbAdapter adapter,
     DbTransaction? transaction = null
 ) : IDbConnector
 {
@@ -20,8 +19,7 @@ public sealed class FixedConnectionDbConnector(
 
     public DbCommand CreateCommand()
     {
-        var cmd = adapter.CreateCommand();
-        cmd.Connection = connection;
+        var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
         return cmd;
     }

@@ -60,7 +60,11 @@ public partial class Generator
         IndentedTextWriter sourceWriter
     )
     {
-        if (IsBuildIn(type))
+        if (GetConvertedCollection(type, mappersClass) is { } collection)
+        {
+            GenerateWriteCollection(collection, mappersClass, sourceWriter);
+        }
+        else if (IsBuildIn(type))
         {
             sourceWriter.Write("parameterWriter.Write(value");
             sourceWriter.WriteLine(");");
@@ -73,12 +77,7 @@ public partial class Generator
         }
         else if (type.IsEnum)
         {
-            // [DbMap(Technique = ...)] on the enum takes precedence over the default of the mappers class
-            switch (
-                type.Technique is MappingTechnique.AsString or MappingTechnique.AsInteger
-                    ? type.Technique
-                    : mappersClass.EnumMappingTechnique
-            )
+            switch (GetEnumTechnique(type.Technique, mappersClass))
             {
                 case MappingTechnique.AsIs:
                     sourceWriter.WriteLine("parameterWriter.Write(value);");
@@ -90,7 +89,9 @@ public partial class Generator
                     break;
 
                 case MappingTechnique.AsInteger:
-                    sourceWriter.WriteLine("parameterWriter.Write((int?)value);");
+                    sourceWriter.WriteLine(
+                        $"parameterWriter.Write(({GetWrittenIntegerType(type.EnumUnderlyingTypeName!)}?)value);"
+                    );
                     break;
 
                 default:

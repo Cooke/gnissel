@@ -7,7 +7,7 @@ Entity Framework.
 - Source generated mapping (no reflection, trimming and Native AOT friendly)
 - Thread safe database context (can be used as a singleton)
 - Async enumerable interface
-- Batching, transactions and migrations
+- Batching (several queries in one round trip), transactions and migrations
 - Many rows in one statement (`unnest`) and bulk import with binary COPY (PostgreSQL)
 - No query builder, no change tracking, no navigation properties
 
@@ -73,6 +73,23 @@ given with a format specifier: `{json:jsonb}`.
 int affectedRows = await dbContext.NonQuery($"INSERT INTO users(name) VALUES({name})");
 ```
 
+#### Several queries in one round trip
+
+```csharp
+var (page, total) = await dbContext.Batch(
+    dbContext.Query<User>($"SELECT * FROM users ORDER BY id LIMIT 20"),
+    dbContext.QuerySingle<int>($"SELECT count(*)::int FROM users"));
+```
+
+The result is an array for `Query`, the row for `QuerySingle` and the number of affected rows for `NonQuery`.
+
+#### A list of values (PostgreSQL)
+
+```csharp
+UserId[] ids = [new(1), new(2)];   // or List<int>, IReadOnlyList<Role>, ...
+var some = await dbContext.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").ToArrayAsync();
+```
+
 #### Many rows (PostgreSQL)
 
 ```csharp
@@ -94,6 +111,9 @@ If all columns of a nullable complex type are null, the value is null (a left jo
 var usersWithDevices = await dbContext.Query<(User user, Device? device)>(
     $"SELECT u.*, d.* FROM users AS u LEFT JOIN devices AS d ON u.id = d.user_id")
     .ToArrayAsync();
+
+// One user with a list of devices: group in memory with LINQ
+var devicesByUser = usersWithDevices.GroupBy(x => x.user, x => x.device);
 ```
 
 #### Dynamic SQL
@@ -103,12 +123,21 @@ var usersWithDevices = await dbContext.Query<(User user, Device? device)>(
 var names = await dbContext.Query<string>($"SELECT name FROM {Sql.Id("users")}").ToArrayAsync();
 
 // SQL fragments compose and keep their parameters
-Sql filter = $"age > {minAge}";
-var adults = await dbContext.Query<User>($"SELECT * FROM users WHERE {filter}").ToArrayAsync();
+List<Sql> filters = [];
+if (name is not null)
+    filters.Add($"name = {name}");
+if (minAge is not null)
+    filters.Add($"age >= {minAge}");
+var found = await dbContext.Query<User>($"SELECT * FROM users WHERE {Sql.And(filters)}").ToArrayAsync();
 
 // Raw injection, never use with user input
 var raw = await dbContext.Query<string>($"SELECT name FROM {Sql.Inject("users")}").ToArrayAsync();
 ```
+
+`Sql.And` without conditions is `TRUE` (every row). Declare fragments as `Sql`, not `var`: a string becomes a
+parameter. Every combination of filters is a separate statement to the database, which matters with prepared
+statements. See [dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md) for this and for
+`Sql.Or`, `Sql.Join` and `Sql.Empty`.
 
 #### Custom ad-hoc mapping
 
@@ -184,6 +213,7 @@ Name providers, nested objects, wrapper types, enums, type discovery and compile
 ## More documentation
 
 - [Mapping](https://github.com/Cooke/gnissel/blob/main/docs/mapping.md)
+- [Dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md)
 - [Transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md)
 - [Migrations](https://github.com/Cooke/gnissel/blob/main/docs/migrations.md)
 - [Dependency injection](https://github.com/Cooke/gnissel/blob/main/docs/dependency-injection.md)

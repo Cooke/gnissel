@@ -81,6 +81,64 @@ public partial class GeneratorTests
         Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.Uri"));
     }
 
+    [Theory]
+    [InlineData("Sql f = $\"x = {value}\";")]
+    [InlineData("Sql? f = null; f = $\"x = {value}\";")]
+    [InlineData("var f = (Sql)$\"x = {value}\";")]
+    [InlineData("var f = on ? $\"x = {value}\" : Sql.Empty;")]
+    [InlineData("Sql f = on switch { true => $\"x = {value}\", _ => $\"\" };")]
+    [InlineData("var f = new List<Sql>(); f.Add($\"x = {value}\");")]
+    [InlineData("List<Sql> f = [$\"x = {value}\"];")]
+    [InlineData("Sql[] f = { $\"x = {value}\" };")]
+    [InlineData("var f = Sql.And($\"x = {value}\", $\"TRUE\");")]
+    [InlineData("db.NonQuery($\"DELETE FROM t WHERE {Sql.Or($\"x = {value}\")}\");")]
+    [InlineData("db.NonQuery($\"DELETE FROM t {(on ? $\"WHERE x = {value}\" : Sql.Empty)}\");")]
+    [InlineData("db.NonQuery(on ? $\"DELETE FROM t WHERE x = {value}\" : Sql.Empty);")]
+    [InlineData("Sql F() => $\"x = {value}\";")]
+    [InlineData("Sql F() { return $\"x = {value}\"; }")]
+    [InlineData("Func<Sql> f = () => $\"x = {value}\";")]
+    public void GeneratesWritersForParametersOfSqlFragments(string statement)
+    {
+        var result = Run(FragmentSource(statement));
+
+        AssertNoErrors(result);
+        Assert.Contains(result.HintNames, x => x.Contains("WriteMappers.Money"));
+        Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.Sql"));
+    }
+
+    [Theory]
+    [InlineData("var f = $\"x = {value}\";")]
+    [InlineData("string f = $\"x = {value}\";")]
+    [InlineData("Console.WriteLine($\"x = {value}\");")]
+    [InlineData("FormattableString f = $\"x = {value}\";")]
+    [InlineData("throw new Exception($\"x = {value}\");")]
+    public void GeneratesNoWritersForOrdinaryInterpolatedStrings(string statement)
+    {
+        var result = Run(FragmentSource(statement));
+
+        AssertNoErrors(result);
+        Assert.DoesNotContain(result.HintNames, x => x.Contains("WriteMappers.Money"));
+    }
+
+    private static string FragmentSource(string statement) =>
+        Prelude
+        + $$"""
+            using System.Collections.Generic;
+
+            public record Money(decimal Value);
+
+            public static class Usage
+            {
+                public static void Run(DbContext db, Money value, bool on)
+                {
+                    {{statement}}
+                }
+            }
+
+            [DbMappers]
+            public partial class Mappers;
+            """;
+
     [Fact]
     public void GeneratesReadersForQueryCallTypes()
     {
@@ -218,13 +276,16 @@ public partial class GeneratorTests
         AssertNoErrors(result);
     }
 
-    [Fact]
-    public void EnumWithDbMapUsedDirectlyAndAsNullableMemberCompiles()
+    [Theory]
+    [InlineData("AsIs")]
+    [InlineData("AsString")]
+    [InlineData("AsInteger")]
+    public void EnumWithDbMapUsedDirectlyAndAsNullableMemberCompiles(string technique)
     {
         var result = Run(
             Prelude
-                + """
-                [DbMap(Technique = MappingTechnique.AsString)]
+                + $$"""
+                [DbMap(Technique = MappingTechnique.{{technique}})]
                 public enum Role { Admin, User }
 
                 public record Account(int Id, Role? Role);

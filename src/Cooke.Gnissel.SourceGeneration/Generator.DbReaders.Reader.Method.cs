@@ -55,17 +55,12 @@ public partial class Generator
         if (IsBuildIn(type) || GetMapTechnique(type) == MappingTechnique.AsIs)
         {
             sourceWriter.Write("return ");
-            GenerateNativeReadCall(type, sourceWriter);
+            GenerateNativeReadCall(type, mappersClass, sourceWriter);
             sourceWriter.WriteLine(";");
         }
         else if (type.EnumUnderlyingTypeName is { } underlyingEnumType)
         {
-            // [DbMap(Technique = ...)] on the enum takes precedence over the default of the mappers class
-            switch (
-                type.Technique is MappingTechnique.AsString or MappingTechnique.AsInteger
-                    ? type.Technique
-                    : mappersClass.EnumMappingTechnique
-            )
+            switch (GetEnumTechnique(type.Technique, mappersClass))
             {
                 case MappingTechnique.AsIs:
                     sourceWriter.Write("return reader.GetNullableValue<");
@@ -107,7 +102,7 @@ public partial class Generator
                 sourceWriter.Write("var ");
                 sourceWriter.Write(parameter.Name);
                 sourceWriter.Write(" = ");
-                GenerateReadCall(parameter.Type, sourceWriter);
+                GenerateReadCall(parameter.Type, mappersClass, sourceWriter);
                 sourceWriter.WriteLine(";");
             }
 
@@ -116,7 +111,7 @@ public partial class Generator
                 sourceWriter.Write("var ");
                 sourceWriter.Write(property.Name);
                 sourceWriter.Write(" = ");
-                GenerateReadCall(property.Type, sourceWriter);
+                GenerateReadCall(property.Type, mappersClass, sourceWriter);
                 sourceWriter.WriteLine(";");
             }
 
@@ -237,13 +232,17 @@ public partial class Generator
         }
     }
 
-    private static void GenerateReadCall(TypeModel type, IndentedTextWriter sourceWriter)
+    private static void GenerateReadCall(
+        TypeModel type,
+        MappersClass mappersClass,
+        IndentedTextWriter sourceWriter
+    )
     {
         // Values the driver reads as is are read inline: going through the reader of the type would cost a
         // delegate call per column and row.
         if ((type.NullableUnderlying ?? type) is { IsBuildIn: true } buildIn)
         {
-            GenerateNativeReadCall(buildIn, sourceWriter);
+            GenerateNativeReadCall(buildIn, mappersClass, sourceWriter);
         }
         else if (type.NullableUnderlying is { } underlying)
         {
@@ -262,8 +261,18 @@ public partial class Generator
         }
     }
 
-    private static void GenerateNativeReadCall(TypeModel type, IndentedTextWriter sourceWriter)
+    private static void GenerateNativeReadCall(
+        TypeModel type,
+        MappersClass mappersClass,
+        IndentedTextWriter sourceWriter
+    )
     {
+        if (GetConvertedCollection(type, mappersClass) is { ReadMethod: not null } collection)
+        {
+            GenerateReadCollection(collection, mappersClass, sourceWriter);
+            return;
+        }
+
         if (IsNullableValueType(type) || type.IsValueType)
         {
             sourceWriter.Write("reader.GetNullableValue<");

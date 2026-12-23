@@ -10,7 +10,7 @@ public class DictionaryObjectWriterProvider(IImmutableDictionary<Type, IObjectWr
 
     public ObjectWriter<T> Get<T>() => (ObjectWriter<T>)Get(typeof(T));
 
-    public IObjectWriter Get(Type type) =>
+    private IObjectWriter Get(Type type) =>
         _writers.TryGetValue(type, out var writer)
             ? writer
             : throw new InvalidOperationException(

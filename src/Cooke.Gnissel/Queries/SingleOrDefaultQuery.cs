@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 
 namespace Cooke.Gnissel.Queries;
@@ -7,7 +8,7 @@ namespace Cooke.Gnissel.Queries;
 /// <see cref="InvalidOperationException"/> when the result has more than one row. Await it directly or call
 /// <see cref="ExecuteAsync"/>.
 /// </summary>
-public class SingleOrDefaultQuery<TOut>(Query<TOut> innerQuery)
+public class SingleOrDefaultQuery<TOut>(Query<TOut> innerQuery) : IStatement<TOut?>
 {
     public RenderedSql RenderedSql => innerQuery.RenderedSql;
 
@@ -15,6 +16,25 @@ public class SingleOrDefaultQuery<TOut>(Query<TOut> innerQuery)
     {
         var rows = new List<TOut>(1);
         var hasMore = await innerQuery.ReadIntoAsync(rows, 1, cancellationToken).ConfigureAwait(false);
+        return GetResult(rows, hasMore);
+    }
+
+    bool IStatement.ReadsRows => true;
+
+    async ValueTask<object?> IStatement.ReadResultAsync(
+        DbDataReader reader,
+        CancellationToken cancellationToken
+    )
+    {
+        var rows = new List<TOut>(1);
+        var hasMore = await innerQuery
+            .ReadIntoAsync(reader, rows, 1, cancellationToken)
+            .ConfigureAwait(false);
+        return GetResult(rows, hasMore);
+    }
+
+    private TOut? GetResult(List<TOut> rows, bool hasMore)
+    {
         if (hasMore)
         {
             throw new InvalidOperationException(

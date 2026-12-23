@@ -280,7 +280,7 @@ public partial class GeneratorTests
                         await db.NonQuery($"DELETE FROM users").ExecuteAsync();
                     }
 
-                    public static INonQuery Create(AppDbContext db) => db.NonQuery($"SELECT 1");
+                    public static NonQuery Create(AppDbContext db) => db.NonQuery($"SELECT 1");
                 }
 
                 [DbMappers]
@@ -292,6 +292,60 @@ public partial class GeneratorTests
         Assert.All(diagnostics, x => Assert.Equal(DiagnosticSeverity.Warning, x.Severity));
         Assert.Equal(
             [18, 19, 20, 21],
+            diagnostics.Select(x => x.Location.GetLineSpan().StartLinePosition.Line + 1).Order()
+        );
+    }
+
+    [Fact]
+    public async Task AnalyzerReportsSqlTextThatBecomesAParameter()
+    {
+        const string source =
+            Prelude
+            + """
+                using System.Collections.Generic;
+
+                public static class Usage
+                {
+                    public static void Run(DbContext db, string name, string? term, int n, bool on)
+                    {
+                        var filter = $"name = {name}";
+                        Sql sqlFilter = $"name = {name}";
+                        var pattern = $"%{term}%";
+                        object[] queries =
+                        [
+                            db.Query<int>($"SELECT 1 {(on ? $"AND name = {name}" : $"")}"), // reported
+                            db.Query<int>($"SELECT 1 WHERE {filter}"), // reported
+                            db.Query<int>($"SELECT 1 ORDER BY id {(on ? "DESC" : "ASC")}"), // reported
+                            db.Query<int>($"SELECT 1 {(on ? "WHERE active" : null)}"), // reported
+                            db.Query<int>($"SELECT 1 {n switch { 1 => $"LIMIT {n}", _ => "" }}"), // reported
+                            Sql.And($"x = {(on ? $"(id = {n})" : "")}"), // reported
+
+                            db.Query<int>($"SELECT 1 WHERE {sqlFilter}"),
+                            db.Query<int>($"SELECT 1 {(on ? $"AND name = {name}" : Sql.Empty)}"),
+                            db.Query<int>($"SELECT 1 {(on ? (Sql)$"AND name = {name}" : null)}"),
+                            db.Query<int>($"SELECT 1 WHERE {Sql.And($"name = {name}", $"id = {n}")}"),
+                            db.Query<int>($"SELECT 1 WHERE name LIKE {pattern} OR name LIKE {$"{term}%"}"),
+                            db.Query<int>($"SELECT 1 WHERE name = {(on ? "from here" : $"and {name}")}"),
+                            db.Query<int>($"SELECT 1 WHERE note = {$"count={n}"}"),
+                            $"SELECT 1 {(on ? $"AND name = {name}" : $"")}",
+                        ];
+                    }
+                }
+
+                [DbMappers]
+                public partial class Mappers;
+                """;
+        var diagnostics = await Analyze(source);
+
+        Assert.All(diagnostics, x => Assert.Equal("GNISSEL101", x.Id));
+        Assert.All(diagnostics, x => Assert.Equal(DiagnosticSeverity.Warning, x.Severity));
+        var expected = source
+            .Split('\n')
+            .Select((text, index) => (text, line: index + 1))
+            .Where(x => x.text.Contains("// reported"))
+            .Select(x => x.line);
+        Assert.Equal(
+            expected,
             diagnostics.Select(x => x.Location.GetLineSpan().StartLinePosition.Line + 1).Order()
         );
     }
@@ -336,7 +390,7 @@ public partial class GeneratorTests
         Assert.Empty(compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error));
 
         return await compilation
-            .WithAnalyzers([new QueryNotExecutedAnalyzer()])
+            .WithAnalyzers([new QueryNotExecutedAnalyzer(), new SqlTextAsParameterAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
     }
 }

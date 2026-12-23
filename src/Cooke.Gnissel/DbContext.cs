@@ -65,13 +65,16 @@ public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
     [Pure]
     public NonQuery NonQuery(Sql sql) => new(Options, Options.RenderSql(sql));
 
-    /// <summary>Executes the statements in one round trip. All statements succeed or fail together.</summary>
-    public ValueTask<int> Batch(params INonQuery[] statements) =>
+    /// <summary>
+    /// Executes the statements in one round trip and returns the total number of affected rows. All statements
+    /// succeed or fail together.
+    /// </summary>
+    public ValueTask<int> Batch(params NonQuery[] statements) =>
         Batch(statements, CancellationToken.None);
 
-    /// <inheritdoc cref="Batch(INonQuery[])"/>
+    /// <inheritdoc cref="Batch(NonQuery[])"/>
     public ValueTask<int> Batch(
-        IEnumerable<INonQuery> statements,
+        IEnumerable<NonQuery> statements,
         CancellationToken cancellationToken = default
     ) =>
         DbExecutor.ExecuteBatchAsync(
@@ -81,34 +84,86 @@ public class DbContext(DbOptions dbOptions) : IDbContext<DbContext>
             cancellationToken
         );
 
-    /// <summary>Executes the statements in one transaction and one round trip.</summary>
-    public ValueTask Transaction(params INonQuery[] statements) =>
-        Transaction(statements, CancellationToken.None);
-
-    /// <inheritdoc cref="Transaction(INonQuery[])"/>
-    public async ValueTask Transaction(
-        IEnumerable<INonQuery> statements,
+    /// <summary>
+    /// Executes queries and statements in one round trip and returns the result of each: an array of rows for
+    /// <c>Query</c>, the row for <c>QuerySingle</c>/<c>QuerySingleOrDefault</c>, and the number of affected rows for
+    /// <c>NonQuery</c>. The database executes all of them or none.
+    /// </summary>
+    /// <remarks>
+    /// The rows are read after the statements have been executed: outside a transaction, a row that cannot be
+    /// mapped or a <c>QuerySingle</c> without a row throws but does not undo the other statements.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var (users, total) = await db.Batch(
+    ///     db.Query&lt;User&gt;($"SELECT * FROM users ORDER BY id LIMIT 20"),
+    ///     db.QuerySingle&lt;int&gt;($"SELECT count(*)::int FROM users"));
+    /// </code>
+    /// </example>
+    public async ValueTask<(T1, T2)> Batch<T1, T2>(
+        IStatement<T1> statement1,
+        IStatement<T2> statement2,
         CancellationToken cancellationToken = default
     )
     {
-        await DbContextExtensions
-            .Transaction(
-                this,
-                async tx =>
-                {
-                    await tx.Batch(statements, cancellationToken).ConfigureAwait(false);
-                },
-                default,
-                cancellationToken
-            )
+        var results = await DbExecutor
+            .ExecuteBatchWithResultsAsync(Options, [statement1, statement2], cancellationToken)
             .ConfigureAwait(false);
+        return ((T1)results[0]!, (T2)results[1]!);
+    }
+
+    /// <inheritdoc cref="Batch{T1,T2}(IStatement{T1},IStatement{T2},CancellationToken)"/>
+    public async ValueTask<(T1, T2, T3)> Batch<T1, T2, T3>(
+        IStatement<T1> statement1,
+        IStatement<T2> statement2,
+        IStatement<T3> statement3,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var results = await DbExecutor
+            .ExecuteBatchWithResultsAsync(Options, [statement1, statement2, statement3], cancellationToken)
+            .ConfigureAwait(false);
+        return ((T1)results[0]!, (T2)results[1]!, (T3)results[2]!);
+    }
+
+    /// <inheritdoc cref="Batch{T1,T2}(IStatement{T1},IStatement{T2},CancellationToken)"/>
+    public async ValueTask<(T1, T2, T3, T4)> Batch<T1, T2, T3, T4>(
+        IStatement<T1> statement1,
+        IStatement<T2> statement2,
+        IStatement<T3> statement3,
+        IStatement<T4> statement4,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var results = await DbExecutor
+            .ExecuteBatchWithResultsAsync(Options, [statement1, statement2, statement3, statement4], cancellationToken)
+            .ConfigureAwait(false);
+        return ((T1)results[0]!, (T2)results[1]!, (T3)results[2]!, (T4)results[3]!);
+    }
+
+    /// <summary>
+    /// Executes any number of queries of the same kind in one round trip and returns the result of each, in order.
+    /// </summary>
+    /// <inheritdoc cref="Batch{T1,T2}(IStatement{T1},IStatement{T2},CancellationToken)" path="/remarks"/>
+    public async ValueTask<T[]> Batch<T>(
+        IEnumerable<IStatement<T>> statements,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var results = await DbExecutor
+            .ExecuteBatchWithResultsAsync(Options, [.. statements], cancellationToken)
+            .ConfigureAwait(false);
+        return Array.ConvertAll(results, x => (T)x!);
     }
 
     /// <summary>Applies the migrations that have not yet been applied, in order, one transaction each.</summary>
+    /// <remarks>
+    /// The command timeout of the context applies to each statement of a migration. Session variables are not set.
+    /// </remarks>
     public ValueTask Migrate(
         IReadOnlyList<Migration> migrations,
         CancellationToken cancellationToken = default
-    ) => Options.DbAdapter.Migrate(migrations, cancellationToken);
+    ) => Options.DbAdapter.Migrate(migrations, Options, cancellationToken);
 }
 
 /// <summary>
@@ -225,7 +280,7 @@ public static class DbContextExtensions
         await using var __ = transaction.ConfigureAwait(false);
 
         var transactionDbOptions = options.WithConnector(
-            new FixedConnectionDbConnector(connection, options.DbAdapter, transaction)
+            new FixedConnectionDbConnector(connection, transaction)
         );
         if (transactionOptions.HasTransactionMode)
         {

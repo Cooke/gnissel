@@ -59,6 +59,12 @@ internal sealed record TypeModel
     public bool IsBuildIn { get; init; }
 
     /// <summary>
+    /// Set for a collection of single values that the driver may not support as is, and that is therefore
+    /// written and read as an array of database values (<c>UserId[]</c>, <c>IReadOnlyList&lt;int&gt;</c>).
+    /// </summary>
+    public CollectionModel? Collection { get; init; }
+
+    /// <summary>
     /// The widest accessibility (public, internal or private) a generated member exposing the type can have.
     /// </summary>
     public string AccessibilityText { get; init; } = "public";
@@ -110,6 +116,44 @@ internal sealed record TypeModel
     public bool ExpandsToMembers =>
         !IsBuildIn && Technique == MappingTechnique.Default && HasConstructor;
 }
+
+internal enum CollectionElementKind
+{
+    /// <summary>A built-in type.</summary>
+    Value,
+
+    /// <summary>An enum, mapped with the technique of the enum or the mappers class.</summary>
+    Enum,
+
+    /// <summary>A type with one member of a built-in type.</summary>
+    Wrapper,
+
+    /// <summary>[DbMap(Technique = AsIs, DbTypeName = ...)]</summary>
+    AsIs,
+}
+
+/// <param name="IsNative">An array or a List, which the driver supports when it supports the element.</param>
+/// <param name="ReadMethod">The LINQ method that creates the collection when reading.</param>
+/// <param name="ElementTypeName">The element type, without <c>?</c>.</param>
+/// <param name="ValueTypeName">The type of the member of a wrapper, or the underlying type of an enum, without <c>?</c>.</param>
+/// <param name="ValueIsNullable">The member of a wrapper is itself nullable.</param>
+/// <param name="ReadMember">The property to set when a wrapper is not created through its constructor.</param>
+/// <param name="WriteMember">The property that holds the value of a wrapper.</param>
+internal sealed record CollectionModel(
+    CollectionElementKind Kind,
+    bool IsNative,
+    string? ReadMethod,
+    string ElementTypeName,
+    bool ElementIsValueType,
+    bool ElementIsNullable,
+    MappingTechnique Technique,
+    string? DbDataType,
+    string ValueTypeName,
+    bool ValueIsValueType,
+    bool ValueIsNullable,
+    string? ReadMember,
+    string? WriteMember
+);
 
 /// <param name="ColumnName">Name from a [DbName] attribute on the parameter or its property.</param>
 /// <param name="MemberName">The property the parameter corresponds to, or the parameter name.</param>

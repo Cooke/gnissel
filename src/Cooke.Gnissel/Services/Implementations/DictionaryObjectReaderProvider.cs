@@ -10,7 +10,7 @@ public class DictionaryObjectReaderProvider(IImmutableDictionary<Type, IObjectRe
 
     public ObjectReader<TOut> Get<TOut>() => (ObjectReader<TOut>)Get(typeof(TOut));
 
-    public IObjectReader Get(Type type) =>
+    private IObjectReader Get(Type type) =>
         _readers.TryGetValue(type, out var reader)
             ? reader
             : throw new InvalidOperationException(

@@ -91,7 +91,8 @@ var adapter = new NpgsqlDbAdapter(NpgsqlDataSource.Create(connectionString));
 ```
 
 Gnissel renders the same SQL text for the same interpolated string (values are parameters, never text), so
-its statements are prepared without further changes. In the benchmark a single row query by primary key
+its statements are prepared without further changes. Statements composed from optional parts have several texts:
+see [dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md#prepared-statements). In the benchmark a single row query by primary key
 became about 8 % faster; statements that are expensive to plan gain more, statements that return many rows
 gain less. `Sql.Inject` and identifiers that vary produce different texts, each of which takes a slot.
 

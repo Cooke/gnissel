@@ -1,6 +1,5 @@
 #region
 
-using Cooke.Gnissel.AsyncEnumerable;
 using Cooke.Gnissel.Npgsql;
 using Cooke.Gnissel.Queries;
 using Npgsql;
@@ -259,119 +258,17 @@ public partial class MappingGapTests : IClassFixture<ClassLifetime<MappingGapTes
         Assert.Equal(new NullableIntegerRow(1, IntegerLevel.Medium), intValue);
     }
 
-    // ---- async enumerable group by (in memory) ----
-
-    [Fact]
-    public async Task GroupByTwoTuplePreservesFirstSeenOrder()
-    {
-        var groups = await Source(("b", 1), ("a", 2), ("b", 3), ("a", 4), ("c", 5))
-            .GroupBy((key, _) => key, (_, value) => value, (key, values) => (key, values.ToArray()))
-            .ToListAsync();
-
-        Assert.Equal(new[] { "b", "a", "c" }, groups.Select(x => x.key));
-        Assert.Equal(new[] { 1, 3 }, groups[0].Item2);
-        Assert.Equal(new[] { 2, 4 }, groups[1].Item2);
-        Assert.Equal(new[] { 5 }, groups[2].Item2);
-    }
-
-    [Fact]
-    public async Task GroupByTwoTupleOfEmptySourceIsEmpty()
-    {
-        var groups = await Source<(string, int)>()
-            .GroupBy((key, _) => key, (_, value) => value, (key, values) => (key, values.ToArray()))
-            .ToListAsync();
-        Assert.Empty(groups);
-    }
-
-    [Fact]
-    public async Task GroupByThreeTuple()
-    {
-        var groups = await Source((1, "a", 10), (2, "b", 20), (1, "c", 30))
-            .GroupBy(
-                (k, _, _) => k,
-                (_, s, n) => s + n,
-                (key, values) => (key, values.ToArray())
-            )
-            .ToListAsync();
-
-        Assert.Equal(new[] { 1, 2 }, groups.Select(x => x.key));
-        Assert.Equal(new[] { "a10", "c30" }, groups[0].Item2);
-        Assert.Equal(new[] { "b20" }, groups[1].Item2);
-    }
-
-    [Fact]
-    public async Task GroupByThreeTupleWithoutElementSelectorReturnsTuples()
-    {
-        var groups = await Source((1, "a", 10), (1, "b", 20), (2, "c", 30))
-            .GroupBy((k, _, _) => k, (key, items) => (key, items.ToArray()))
-            .ToListAsync();
-
-        Assert.Equal(2, groups.Count);
-        Assert.Equal(new[] { (1, "a", 10), (1, "b", 20) }, groups[0].Item2);
-    }
-
-    [Fact]
-    public async Task GroupByThreeTupleWithCustomComparer()
-    {
-        var groups = await Source(("A", 1, 1), ("a", 2, 2), ("B", 3, 3))
-            .GroupBy(
-                (k, _, _) => k,
-                (_, n, _) => n,
-                (key, values) => (key, values.ToArray()),
-                StringComparer.OrdinalIgnoreCase
-            )
-            .ToListAsync();
-
-        Assert.Equal(2, groups.Count);
-        Assert.Equal(new[] { 1, 2 }, groups[0].Item2);
-    }
-
-    [Fact]
-    public async Task GroupByRespectsCancellation()
-    {
-        using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            {
-                await foreach (
-                    var _ in CancellableSource((1, "a", 1))
-                        .GroupBy((k, _, _) => k, (_, s, _) => s, (key, values) => key, cancellationToken: cts.Token)
-                ) { }
-            });
-    }
-
     [Fact]
     public async Task GroupByQueryResult()
     {
         var groups = await _db.Query<(int, string)>(
                 $"SELECT n % 2, 'v' || n FROM generate_series(1, 5) n ORDER BY n"
             )
-            .ToAsyncEnumerable()
-            .GroupBy((k, _) => k, (_, v) => v, (k, vs) => (k, vs.ToArray()))
+            .GroupBy(x => x.Item1, x => x.Item2)
             .ToListAsync();
 
-        Assert.Equal(new[] { 1, 0 }, groups.Select(x => x.k));
-        Assert.Equal(new[] { "v1", "v3", "v5" }, groups[0].Item2);
-    }
-
-    private static async IAsyncEnumerable<T> CancellableSource<T>(
-        T item,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        await Task.Yield();
-        yield return item;
-    }
-
-    private static async IAsyncEnumerable<T> Source<T>(params T[] items)
-    {
-        foreach (var item in items)
-        {
-            await Task.Yield();
-            yield return item;
-        }
+        Assert.Equal(new[] { 1, 0 }, groups.Select(x => x.Key));
+        Assert.Equal(new[] { "v1", "v3", "v5" }, groups[0]);
     }
 
     private record RenamedRecord(int Id, [DbName("full_name")] string Name);
