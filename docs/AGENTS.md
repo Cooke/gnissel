@@ -35,7 +35,8 @@ one unnamed column, so it works as a column of another type and as `Query<UserId
 1. SQL is always an interpolated string (`$"..."`). Every `{value}` becomes a database parameter, never text.
    Do not quote placeholders: write `WHERE name = {name}`, not `WHERE name = '{name}'`.
 2. A plain `string` cannot be passed as SQL. For dynamic identifiers use `{Sql.Id(tableName)}`. Compose SQL by
-   interpolating another `Sql` value. `{Sql.Inject(text)}` inserts raw text: never use it with user input.
+   interpolating another `Sql` value, declared as `Sql` and never as `var` or `string` (a string becomes a
+   parameter, warning `GNISSEL101`). `{Sql.Inject(text)}` inserts raw text: never use it with user input.
 3. Queries are lazy. Nothing runs until you `await` (`NonQuery`, `QuerySingle`, `QuerySingleOrDefault`),
    enumerate with `await foreach`, or call `ToArrayAsync()` / `ToListAsync()`. A statement that is created
    but not awaited does nothing.
@@ -71,6 +72,17 @@ await db.NonQuery($"INSERT INTO docs(body) VALUES ({json:jsonb})");
 
 // IN lists: pass an array
 var some = await db.Query<User>($"SELECT * FROM users WHERE id = ANY({ids})").ToArrayAsync();
+
+// Optional filters. Sql.And without conditions is TRUE (every row): check for that before UPDATE/DELETE.
+// Also: Sql.Or(conditions), Sql.Join(", ", parts), {(on ? $"LIMIT {n}" : Sql.Empty)}
+List<Sql> filters = [];
+if (name is not null) filters.Add($"name = {name}");
+if (minAge is not null) filters.Add($"age >= {minAge}");
+var found = await db.Query<User>($"SELECT * FROM users WHERE {Sql.And(filters)}").ToArrayAsync();
+
+// With prepared statements turned on (Max Auto Prepare) every combination of filters takes a slot. For a
+// statement that runs often use one fixed text instead, and = ANY({ids}) for lists:
+//   WHERE ({name} IS NULL OR name = {name}) AND ({minAge} IS NULL OR age >= {minAge})
 
 // Several statements in one round trip (atomic)
 await db.Batch(db.NonQuery($"..."), db.NonQuery($"..."));
@@ -201,6 +213,7 @@ There is no insert/update helper for objects: write the statement and pass the m
 | --- | --- |
 | `cannot convert from 'string' to 'Sql'` | Add `$` in front of the string, or use `Sql.Id` / `Sql.Inject`. |
 | Statement has no effect, warning `GNISSEL100` | It was not awaited. |
+| Warning `GNISSEL101`, or a syntax error near `$1` | SQL text in a `string` was sent as a parameter. Declare the fragment as `Sql`; use `Sql.Empty` for the empty branch. |
 | Error `GNISSEL001` | The `[DbMappers]` class (or a type containing it) is not `partial`. |
 | Error `GNISSEL002` | A row type contains itself. Query a flat row type and build the graph in code. |
 | Error `GNISSEL003` | Two mapped types have the same name. Use separate `[DbMappers]` classes or rename one. |

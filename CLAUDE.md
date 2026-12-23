@@ -21,7 +21,7 @@ are managed centrally in `src/Directory.Packages.props`; shared build settings a
 **Documentation** (keep in sync with API changes, and record changes in `CHANGELOG.md`):
 - `README.md`: short overview and the everyday API. It is also the NuGet package readme, so links to other
   documents must be absolute GitHub URLs
-- `docs/`: one file per topic (`mapping.md`, `transactions.md`, `migrations.md`, `dependency-injection.md`,
+- `docs/`: one file per topic (`mapping.md`, `dynamic-sql.md`, `transactions.md`, `migrations.md`, `dependency-injection.md`,
   `postgresql-row-level-security.md`,
   `postgresql-performance.md`, `adapters.md`). Details belong here, not in the README. Database
   specific pages say so in the title
@@ -57,7 +57,8 @@ deliberately (it decides the minimum compiler version for consumers of the gener
    - `DbContext`: `Query<T>`, `QuerySingle<T>`, `QuerySingleOrDefault<T>`, `NonQuery`, `Batch`, `Transaction`, `Migrate`
    - `Sql`: interpolated string handler; fragments `Literal`, `Identifier`, `Parameter<T>`,
      `RuntimeTypedParameter`, `DbParameterContainer`, and adapter defined fragments (`AppendFragment`). A `Sql`
-     interpolated into another is composed
+     interpolated into another is composed. `And`/`Or`/`Join`/`Empty` are the whole dynamic SQL API; keep it at
+     fragments, not a builder
    - `Internals/DbExecutor`: the single place where commands are executed
    - Abstractions: `IDbAdapter`, `IDbConnector`, `IMapperProvider`, `IObjectReaderProvider`,
      `IObjectWriterProvider`, `IDbNameProvider`
@@ -82,9 +83,10 @@ deliberately (it decides the minimum compiler version for consumers of the gener
      are joined in after the generation step (`MappersClassLocation`)
    - `Generator.DbReaders.Pipelines.cs` / `Generator.DbWriters.Pipelines.cs`: type discovery. The syntax
      predicates are deliberately narrow (generic `Query`/`QuerySingle`/`QuerySingleOrDefault` calls, `NonQuery`,
-     `Copy`, `Unnest`, `[DbMap]`), because the semantic transform reruns for every matching node on each compilation change
+     `Copy`, `Unnest`, `[DbMap]`, and interpolated strings that can be a `Sql`: `SqlStrings.cs`), because the semantic transform reruns for every matching node on each compilation change
    - `Generator.DbReaders.Reader*.cs`, `Generator.DbWriters.Writer*.cs`: code generation
-   - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`
+   - `Diagnostics.cs`: `GNISSEL0xx` generator diagnostics; `QueryNotExecutedAnalyzer.cs`: `GNISSEL100`;
+     `SqlTextAsParameterAnalyzer.cs`: `GNISSEL101`
      (new rules must be added to `AnalyzerReleases.Unshipped.md`)
 
 `Lab` and `TestOtherSourceGenerators` are scratch/compatibility projects, not shipped.

@@ -31,7 +31,11 @@ public partial class Generator
                         {
                             Name: SimpleNameSyntax { Identifier.Text: "DbMap" },
                             Parent: AttributeListSyntax { Parent: TypeDeclarationSyntax }
-                        },
+                        }
+                    // A fragment declared on its own and composed into a statement: Sql filter = $"age > {age}"
+                    || x is InterpolatedStringExpressionSyntax interpolatedString
+                        && !IsStatementArgument(interpolatedString)
+                        && SqlStrings.MayBeSqlWithParameters(interpolatedString),
                 (context, ct) =>
                     FindWriteTypes(context, ct)
                         .Where(type => type.Name != "Object" && type is not ITypeParameterSymbol)
@@ -60,16 +64,17 @@ public partial class Generator
                                 return [];
                             }
 
-                            return interpolatedString
-                                .Contents.OfType<InterpolationSyntax>()
-                                .Select(x => context.SemanticModel.GetTypeInfo(x.Expression))
-                                .Where(writeTypeInfo => writeTypeInfo.Type != null)
-                                .Select(x => x.Type!)
-                                .Where(type =>
-                                    type.ContainingType?.Name != "Sql" && type.Name != "Raw"
-                                )
-                                .ToArray();
+                            return FindParameterTypes(context, interpolatedString, ct);
                         }
+
+                        case InterpolatedStringExpressionSyntax interpolatedString:
+                            return SqlStrings.IsConvertedToSql(
+                                interpolatedString,
+                                context.SemanticModel,
+                                ct
+                            )
+                                ? FindParameterTypes(context, interpolatedString, ct)
+                                : [];
 
                         case AttributeSyntax
                         {
@@ -95,6 +100,30 @@ public partial class Generator
                     }
                 }
     }
+
+    private static ITypeSymbol[] FindParameterTypes(
+        GeneratorSyntaxContext context,
+        InterpolatedStringExpressionSyntax interpolatedString,
+        CancellationToken ct
+    ) =>
+        interpolatedString
+            .Contents.OfType<InterpolationSyntax>()
+            .Select(x => context.SemanticModel.GetTypeInfo(x.Expression, ct).Type)
+            .OfType<ITypeSymbol>()
+            // Composed SQL, Sql.Id(...) and Sql.Inject(...) are not parameters
+            .Where(type => !SqlStrings.IsSql(type) && !SqlStrings.IsSql(type.ContainingType))
+            .ToArray();
+
+    // The SQL of db.Query<T>($"...") and db.NonQuery($"..."), which is found through the call
+    private static bool IsStatementArgument(InterpolatedStringExpressionSyntax interpolatedString) =>
+        interpolatedString.Parent
+            is ArgumentSyntax
+            {
+                Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } arguments
+            } argument
+        && arguments.Arguments[0] == argument
+        && GetInvokedName(invocation) is { } name
+        && (IsQueryMethodName(name) || name.Identifier.ValueText is "NonQuery");
 
     // db.Copy(sql, rows) and Sql.Unnest(rows) in Cooke.Gnissel.Npgsql: the rows are written by the writer of the
     // element type

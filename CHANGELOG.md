@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- [Dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md) helpers: `Sql.And(conditions)`,
+  `Sql.Or(conditions)`, `Sql.Join(", ", parts)` and `Sql.Empty`. Null and empty parts are skipped, also when a null
+  `Sql` is interpolated (previously a `NullReferenceException`). The new page also explains what statements with
+  a varying text mean for prepared statements, and what to do about it.
+- `GNISSEL101` (warning): a `string` that contains SQL is interpolated into SQL, for example
+  `var filter = $"name = {name}"` or `{(on ? $"AND active" : $"")}`. It becomes a parameter value, not SQL.
+
+### Fixed
+
+- Parameters in a fragment (`Sql filter = $"price > {price}"`, `filters.Add($"...")`) are discovered by the
+  source generator. Previously the statement failed at run time with "No writer found" unless the type was also
+  used directly in a statement.
+
 ## 0.19.0
 
 ### Added

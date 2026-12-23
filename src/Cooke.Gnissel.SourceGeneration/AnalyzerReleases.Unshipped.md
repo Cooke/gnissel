@@ -13,3 +13,4 @@ GNISSEL004 | Gnissel | Error | Abstract types need a custom reader
 GNISSEL005 | Gnissel | Info | Query type is a type parameter
 GNISSEL006 | Gnissel | Warning | Query type is not accessible from a mappers class
 GNISSEL100 | Gnissel | Warning | Query is never executed
+GNISSEL101 | Gnissel | Warning | SQL text is sent as a parameter

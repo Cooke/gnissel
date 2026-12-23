@@ -16,7 +16,8 @@ The generator looks at your code and creates mappers for
 
 - the row types of `Query<T>`, `QuerySingle<T>` and `QuerySingleOrDefault<T>` calls, including the members
   of those types and the elements of tuples,
-- the types of the values interpolated into SQL passed to those methods and to `NonQuery`,
+- the types of the values interpolated into SQL: passed to those methods and to `NonQuery`, or in a fragment
+  (`Sql filter = $"age > {age}"`),
 - types marked with `[DbMap]`, and types listed on the mappers class with `[DbMap(typeof(T))]`.
 
 A type that is only used through a type parameter (`Get<T>() => db.Query<T>(...)`) cannot be found that way.
@@ -139,4 +140,5 @@ with `GNISSEL`:
 | GNISSEL005 | Info | A query on a type parameter: register the concrete types with `[DbMap(typeof(T))]` |
 | GNISSEL006 | Warning | A queried type is private and not accessible from any `[DbMappers]` class. Make it internal or public, or nest a mappers class in the same class |
 | GNISSEL100 | Warning | A query or statement is created but never executed (usually a missing `await`) |
+| GNISSEL101 | Warning | SQL text in a `string` is interpolated into SQL and becomes a parameter ([dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md#a-string-is-always-a-parameter)) |
 | GNISSEL000 | Error | The generator failed. Please report it |

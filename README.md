@@ -103,12 +103,21 @@ var usersWithDevices = await dbContext.Query<(User user, Device? device)>(
 var names = await dbContext.Query<string>($"SELECT name FROM {Sql.Id("users")}").ToArrayAsync();
 
 // SQL fragments compose and keep their parameters
-Sql filter = $"age > {minAge}";
-var adults = await dbContext.Query<User>($"SELECT * FROM users WHERE {filter}").ToArrayAsync();
+List<Sql> filters = [];
+if (name is not null)
+    filters.Add($"name = {name}");
+if (minAge is not null)
+    filters.Add($"age >= {minAge}");
+var found = await dbContext.Query<User>($"SELECT * FROM users WHERE {Sql.And(filters)}").ToArrayAsync();
 
 // Raw injection, never use with user input
 var raw = await dbContext.Query<string>($"SELECT name FROM {Sql.Inject("users")}").ToArrayAsync();
 ```
+
+`Sql.And` without conditions is `TRUE` (every row). Declare fragments as `Sql`, not `var`: a string becomes a
+parameter. Every combination of filters is a separate statement to the database, which matters with prepared
+statements. See [dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md) for this and for
+`Sql.Or`, `Sql.Join` and `Sql.Empty`.
 
 #### Custom ad-hoc mapping
 
@@ -184,6 +193,7 @@ Name providers, nested objects, wrapper types, enums, type discovery and compile
 ## More documentation
 
 - [Mapping](https://github.com/Cooke/gnissel/blob/main/docs/mapping.md)
+- [Dynamic SQL](https://github.com/Cooke/gnissel/blob/main/docs/dynamic-sql.md)
 - [Transactions](https://github.com/Cooke/gnissel/blob/main/docs/transactions.md)
 - [Migrations](https://github.com/Cooke/gnissel/blob/main/docs/migrations.md)
 - [Dependency injection](https://github.com/Cooke/gnissel/blob/main/docs/dependency-injection.md)

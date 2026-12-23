@@ -160,6 +160,63 @@ public partial class SqlRenderingTests : IClassFixture<ClassLifetime<SqlRenderin
     }
 
     [Fact]
+    public void AndAndOrParenthesizeConditionsAndSkipEmptyOnes()
+    {
+        List<Sql> filters = [$"name = {"Bob"} OR admin", $"", $" "];
+        Sql? missing = null;
+        filters.Add(Sql.Or($"a = {1}", missing, $"b = {2}"));
+
+        var rendered = Render($"SELECT 1 WHERE {Sql.And(filters)} AND c = {3}");
+
+        Assert.Equal(
+            "SELECT 1 WHERE (name = $1 OR admin) AND ((a = $2) OR (b = $3)) AND c = $4",
+            rendered.CommandText
+        );
+        Assert.Equal(new object[] { "Bob", 1, 2, 3 }, Values(rendered));
+    }
+
+    [Fact]
+    public void AndWithoutConditionsIsTrueAndOrIsFalse()
+    {
+        Assert.Equal("WHERE TRUE", Render($"WHERE {Sql.And()}").CommandText);
+        Assert.Equal("WHERE TRUE", Render($"WHERE {Sql.And(null, Sql.Empty)}").CommandText);
+        Assert.Equal("WHERE FALSE", Render($"WHERE {Sql.Or(new List<Sql>())}").CommandText);
+    }
+
+    [Fact]
+    public void JoinSeparatesPartsAndSkipsEmptyOnes()
+    {
+        var rendered = Render(
+            $"UPDATE t SET {Sql.Join(", ", $"a = {1}", null, Sql.Empty, $"{Sql.Id("b")} = {"x"}")} WHERE id = {2}"
+        );
+
+        Assert.Equal("UPDATE t SET a = $1, \"b\" = $2 WHERE id = $3", rendered.CommandText);
+        Assert.Equal(new object[] { 1, "x", 2 }, Values(rendered));
+        Assert.Equal("SELECT ", Render($"SELECT {Sql.Join(", ")}").CommandText);
+    }
+
+    [Fact]
+    public void NullAndEmptySqlAddNothing()
+    {
+        Sql? missing = null;
+        var limit = 5;
+        var on = false;
+
+        Assert.Equal("SELECT 1 ", Render($"SELECT 1 {missing}").CommandText);
+        Assert.Equal(
+            "SELECT 1 ",
+            Render($"SELECT 1 {(on ? $"LIMIT {limit}" : Sql.Empty)}").CommandText
+        );
+    }
+
+    [Fact]
+    public void EmptyIsNotShared()
+    {
+        Sql.Empty.AppendLiteral("x");
+        Assert.Empty(Sql.Empty.Fragments);
+    }
+
+    [Fact]
     public void SameNestedSqlCanBeUsedTwice()
     {
         Sql condition = $"x = {7}";
