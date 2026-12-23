@@ -9,8 +9,8 @@
 
     <!-- Source generator. Roslyn is pinned on purpose: the generator only loads in compilers that are at
          least this version, so it must not be newer than the oldest supported SDK (.NET 10 SDK = Roslyn 5.0). -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
 
     <!-- Tests and samples -->
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
