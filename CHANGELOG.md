@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 ### Added
 
@@ -52,7 +52,6 @@
 - `SnakeCaseDbNameProvider` depended on the culture: with Turkish, `Id` became `ıd`.
 - An enum based on `long` or `uint` and mapped `AsInteger` was cut to 32 bits when written.
 - `[DbMap(Technique = MappingTechnique.AsIs)]` on an enum generated code that did not compile.
-
 - Parameters in a fragment (`Sql filter = $"price > {price}"`, `filters.Add($"...")`) are discovered by the
   source generator. Previously the statement failed at run time with "No writer found" unless the type was also
   used directly in a statement.
