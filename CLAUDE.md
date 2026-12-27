@@ -46,8 +46,14 @@ that version and merge to main: `.github/workflows/release.yml` then publishes t
 `v<version>` already exists (NuGet trusted publishing). The GitHub release notes are the version's section of
 `CHANGELOG.md` followed by the generated list of pull requests, so write that section for readers of the release.
 `.github/workflows/release-notes.yml` copies the sections into existing releases whenever `CHANGELOG.md` changes on
-main (`.github/scripts/sync-release-notes.sh`, `DRY_RUN=1` to preview). A `v*.*.*` tag or a manual dispatch also release. Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.CSharp` is pinned
-deliberately (it decides the minimum compiler version for consumers of the generator).
+main (`.github/scripts/sync-release-notes.sh`, `DRY_RUN=1` to preview). A `v*.*.*` tag or a manual dispatch also release.
+
+Dependency updates are released without a version bump in the repository: `release.yml` runs daily and publishes a
+patch version when the dependencies of the packages differ from the published ones
+(`.github/scripts/shipped-dependencies-changed.sh`). It fails if shipped code has changed since the latest tag as
+well; then release as above. The latest tag can therefore be ahead of `GnisselVersion`: pick a version above it.
+Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.*` is pinned deliberately (it decides the
+minimum compiler version for consumers of the generator).
 
 ## Architecture
 
