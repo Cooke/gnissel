@@ -11,8 +11,9 @@ name: Release
 #   - manually (workflow_dispatch). With an explicit version, that version is published. Without one, the
 #     version in Directory.Build.props is published if it has no tag yet, otherwise the patch version of the
 #     latest tag is bumped
-#   - automatically after a Dependabot PR in the "runtime" group or a security update is merged to main
-#     (the auto-release job in dependabot-auto-merge.yml dispatches this workflow without a version)
+#   - daily: if the dependencies of the packages on main differ from those of the latest published version
+#     (a merged Dependabot PR), the patch version is bumped and published. This is a schedule because merges made
+#     by auto-merge with GITHUB_TOKEN do not trigger workflows (neither "push" nor "pull_request: closed")
 #
 # Authentication uses NuGet trusted publishing (OIDC): no long-lived API key is stored in the repository.
 # One-time setup on nuget.org: Account > Trusted Publishing > add policy for owner "Cooke", repository
@@ -27,6 +28,8 @@ on:
       - src/Directory.Build.props
       - .github/workflows/release.yml
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "37 7 * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -43,7 +46,7 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
@@ -52,9 +55,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-dotnet@v6
+        if: github.event_name == 'schedule'
+        with:
+          global-json-file: src/global.json
+
+      - name: Compare shipped dependencies with the latest release
+        id: dependencies
+        if: github.event_name == 'schedule'
+        run: |
+          latest=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
+          changed=$(.github/scripts/shipped-dependencies-changed.sh "${latest#v}")
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
       - name: Resolve version
         id: version
         env:
+          DEPENDENCIES_CHANGED: ${{ steps.dependencies.outputs.changed }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           props=$(grep -oP '(?<=<GnisselVersion>)[^<]+' src/Directory.Build.props)
@@ -67,6 +84,10 @@ jobs:
             version="$props"
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             echo "v$props is already released; nothing to publish"
+            version="$props"
+            publish=false
+          elif [[ "$GITHUB_EVENT_NAME" == "schedule" && "$DEPENDENCIES_CHANGED" != "true" ]]; then
+            echo "The shipped dependencies are unchanged; nothing to publish"
             version="$props"
             publish=false
           else
