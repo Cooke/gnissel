@@ -41,19 +41,41 @@ dotnet pack Cooke.Gnissel -c Release
 dotnet pack Cooke.Gnissel.Npgsql -c Release
 ```
 
-To release, bump `GnisselVersion` in `src/Directory.Build.props`, move the `Unreleased` changelog entries under
-that version and merge to main: `.github/workflows/release.yml` then publishes the version unless its tag
-`v<version>` already exists (NuGet trusted publishing). The GitHub release notes are the version's section of
-`CHANGELOG.md` followed by the generated list of pull requests, so write that section for readers of the release.
-`.github/workflows/release-notes.yml` copies the sections into existing releases whenever `CHANGELOG.md` changes on
-main (`.github/scripts/sync-release-notes.sh`, `DRY_RUN=1` to preview). A `v*.*.*` tag or a manual dispatch also release.
+## Releasing
 
-Dependency updates are released without a version bump in the repository: `release.yml` runs daily and publishes a
-patch version when the dependencies of the packages differ from the published ones
-(`.github/scripts/shipped-dependencies-changed.sh`). It fails if shipped code has changed since the latest tag as
-well; then release as above. The latest tag can therefore be ahead of `GnisselVersion`: pick a version above it.
-Dependabot rules are in `.github/dependabot.yml`; `Microsoft.CodeAnalysis.*` is pinned deliberately (it decides the
-minimum compiler version for consumers of the generator).
+**Every PR that changes shipped code must also release it.** Shipped code is `src/Cooke.Gnissel`,
+`src/Cooke.Gnissel.Npgsql` and `src/Cooke.Gnissel.SourceGeneration`. Code merged without a new version is not
+published, and it blocks the automatic releases of dependency updates. Do this in the same PR, unless the user says
+that the change should wait:
+
+1. Find the latest release: `git fetch --tags`, then `git tag --sort=-v:refname | head -n 1`. Do not rely on
+   `GnisselVersion`: automatic dependency releases create tags without changing it
+2. Set `GnisselVersion` in `src/Directory.Build.props` to a version **above that tag**. If the tag already exists,
+   nothing is published and the workflow is still green
+   - Patch (`0.20.1`): only fixes
+   - Minor (`0.21.0`): new functionality or breaking changes (the major version is 0)
+3. Add a section `## <version>` at the top of `CHANGELOG.md`, with exactly the same version number, and any
+   `Unreleased` entries moved into it. Use headings such as `Added`, `Changed`, `Fixed` and `Removed (breaking)`.
+   The section becomes the GitHub release notes, so write it for users of the package
+4. Update the documentation if the API or behavior changed (see Project Overview)
+5. After the merge to main, check that the `Release` workflow published the version: `gh release list --limit 1`
+
+Changes to only tests, benchmarks, CI or repository documentation need no version and no changelog entry.
+
+Do not push tags or run `dotnet nuget push` by hand: the merge to main starts `.github/workflows/release.yml`, which
+runs CI, publishes both packages (NuGet trusted publishing) and creates the tag and the GitHub release.
+
+### Automation
+
+- **Dependency updates** need no version bump: `release.yml` also runs daily and publishes a patch version when the
+  dependencies of the packages differ from the published ones (`.github/scripts/shipped-dependencies-changed.sh`).
+  It fails if shipped code has changed since the latest tag as well; then release with the steps above
+- **Dependabot** rules are in `.github/dependabot.yml`. `Microsoft.CodeAnalysis.*` is pinned deliberately (it decides
+  the minimum compiler version for consumers of the generator)
+- **Release notes**: `.github/workflows/release-notes.yml` copies the changelog sections into existing releases when
+  `CHANGELOG.md` changes on main (`.github/scripts/sync-release-notes.sh`, `DRY_RUN=1` to preview)
+- A `v*.*.*` tag or a manual dispatch of `release.yml` also releases. A dispatch without a version publishes at once,
+  without comparing dependencies
 
 ## Architecture
 
