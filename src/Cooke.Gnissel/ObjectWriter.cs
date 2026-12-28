@@ -16,19 +16,17 @@ public class ObjectWriter<T>(
     Func<ImmutableArray<WriteDescriptor>> getWriteDescriptors
 ) : IObjectWriter
 {
-    private ImmutableArray<WriteDescriptor>? _writeDescriptors;
+    // Writers are shared between threads. A nullable struct is written in two steps, so it cannot publish the array safely.
+    private readonly Lazy<ImmutableArray<WriteDescriptor>> _writeDescriptors = new(
+        getWriteDescriptors,
+        LazyThreadSafetyMode.PublicationOnly
+    );
+
     public ObjectWriterFunc<T> Write { get; } = write;
 
     public Type ObjectType { get; } = typeof(T);
 
-    public ImmutableArray<WriteDescriptor> WriteDescriptors
-    {
-        get
-        {
-            _writeDescriptors ??= getWriteDescriptors();
-            return _writeDescriptors.Value;
-        }
-    }
+    public ImmutableArray<WriteDescriptor> WriteDescriptors => _writeDescriptors.Value;
 }
 
 public abstract record WriteDescriptor
