@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.1
+
+### Fixed
+
+- The first queries after a start could fail with a `NullReferenceException` in `ImmutableArrayExtensions.Select` when
+  several threads used the same mapped type for the first time at once. The same applied to writers.
+
 ## 0.20.0
 
 ### Added

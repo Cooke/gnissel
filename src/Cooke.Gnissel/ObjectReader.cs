@@ -29,18 +29,15 @@ public class ObjectReader<TOut>(
     Func<ImmutableArray<ReadDescriptor>> readDescriptorsFunc
 ) : IObjectReader
 {
-    private ImmutableArray<ReadDescriptor>? _readDescriptors;
+    // Readers are shared between threads. A nullable struct is written in two steps, so it cannot publish the array safely.
+    private readonly Lazy<ImmutableArray<ReadDescriptor>> _readDescriptors = new(
+        readDescriptorsFunc,
+        LazyThreadSafetyMode.PublicationOnly
+    );
 
     public ObjectReaderFunc<TOut> Read { get; } = read;
 
-    public ImmutableArray<ReadDescriptor> ReadDescriptors
-    {
-        get
-        {
-            _readDescriptors ??= readDescriptorsFunc();
-            return _readDescriptors.Value;
-        }
-    }
+    public ImmutableArray<ReadDescriptor> ReadDescriptors => _readDescriptors.Value;
 
     public Type ObjectType => typeof(TOut);
 }
